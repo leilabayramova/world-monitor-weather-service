@@ -1,0 +1,15 @@
+databaseChangeLog:
+  - logicalFilePath: db/changelog/007-index-weather-geography.sql
+  - changeSet:
+      id: index-weather-geography
+      author: weather
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |-
+              CREATE INDEX weather_items_geography_idx ON weather_items USING gist ((CAST(geom AS geography)));
+      rollback:
+        - sql:
+            sql: |-
+              DROP INDEX weather_items_geography_idx;

@@ -1,0 +1,146 @@
+databaseChangeLog:
+  - logicalFilePath: db/changelog/001-create-weather-items.sql
+  - changeSet:
+      id: create-weather-items
+      author: weather
+      validCheckSum: 9:6c12e173be9fc81fcf5b91090560c984
+      changes:
+        - sql:
+            splitStatements: true
+            sql: |-
+              CREATE EXTENSION IF NOT EXISTS postgis;
+        - createTable:
+            tableName: sources
+            columns:
+              - column:
+                  name: id
+                  type: integer
+                  autoIncrement: true
+                  generationType: ALWAYS
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: sources_pkey
+                    nullable: false
+              - column:
+                  name: name
+                  type: 'varchar(100)'
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: sources_name_key
+        - createTable:
+            tableName: weather_items
+            columns:
+              - column:
+                  name: id
+                  type: bigint
+                  autoIncrement: true
+                  generationType: ALWAYS
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: weather_items_pkey
+                    nullable: false
+              - column:
+                  name: external_id
+                  type: 'varchar(150)'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source_id
+                  type: integer
+                  constraints:
+                    nullable: false
+                    foreignKeyName: weather_items_source_id_fkey
+                    references: sources(id)
+              - column:
+                  name: title
+                  type: 'varchar(500)'
+              - column:
+                  name: occurred_at
+                  type: timestamptz
+              - column:
+                  name: ingested_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source_updated_at
+                  type: timestamptz
+              - column:
+                  name: first_seen_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payload_hash
+                  type: 'varchar(128)'
+              - column:
+                  name: version
+                  type: integer
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: 'varchar(30)'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: country_code
+                  type: 'varchar(2)'
+              - column:
+                  name: latitude
+                  type: 'double precision'
+              - column:
+                  name: longitude
+                  type: 'double precision'
+              - column:
+                  name: area_geom
+                  type: 'geometry(Geometry, 4326)'
+              - column:
+                  name: temperature_c
+                  type: numeric
+              - column:
+                  name: wind_speed_kmh
+                  type: numeric
+              - column:
+                  name: weather_code
+                  type: smallint
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: timestamptz
+        - addUniqueConstraint:
+            tableName: weather_items
+            columnNames: 'source_id, external_id'
+            constraintName: weather_items_source_id_external_id_key
+        - createIndex:
+            tableName: weather_items
+            indexName: weather_items_time_idx
+            columns:
+              - column:
+                  name: occurred_at
+                  descending: true
+              - column:
+                  name: id
+                  descending: true
+        - sql:
+            splitStatements: true
+            sql: |-
+              ALTER TABLE weather_items ADD COLUMN geom geometry(Point, 4326)
+                  GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)) STORED;
+              CREATE INDEX weather_items_geom_idx ON weather_items USING gist (geom);
+      rollback:
+        - dropTable:
+            tableName: weather_items
+        - dropTable:
+            tableName: sources
+      modifySql:
+        - replace:
+            dbms: postgresql
+            replace: occurred_at DESC, id DESC
+            with: occurred_at DESC NULLS LAST, id DESC

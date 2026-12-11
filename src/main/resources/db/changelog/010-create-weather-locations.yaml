@@ -1,0 +1,74 @@
+databaseChangeLog:
+  - logicalFilePath: db/changelog/010-create-weather-locations.sql
+  - changeSet:
+      id: create-weather-locations
+      author: weather
+      validCheckSum: 9:a49146d7ccaa9b2bd91b17a0b20a6325
+      changes:
+        - createTable:
+            schemaName: public
+            tableName: weather_locations
+            columns:
+              - column:
+                  name: id
+                  type: bigint
+                  autoIncrement: true
+                  generationType: ALWAYS
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: weather_locations_pkey
+                    nullable: false
+              - column:
+                  name: city
+                  type: 'varchar(100)'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: country_code
+                  type: 'varchar(2)'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: latitude
+                  type: 'double precision'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: longitude
+                  type: 'double precision'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: enabled
+                  type: boolean
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+        - sql:
+            splitStatements: true
+            sql: |-
+              ALTER TABLE public.weather_locations
+                  ADD CONSTRAINT weather_locations_latitude_check CHECK (latitude BETWEEN -90 AND 90),
+                  ADD CONSTRAINT weather_locations_longitude_check CHECK (longitude BETWEEN -180 AND 180);
+        # Preserve locations from the older local setup when it exists.
+        - sql:
+            splitStatements: false
+            sql: |-
+              DO $copy_locations$
+              BEGIN
+                  IF to_regclass('weather_lab.weather_locations') IS NOT NULL THEN
+                      INSERT INTO public.weather_locations (city, country_code, latitude, longitude, enabled)
+                      SELECT city, country_code, latitude, longitude, enabled
+                      FROM weather_lab.weather_locations
+                      ORDER BY id;
+                  ELSE
+                      INSERT INTO public.weather_locations (city, country_code, latitude, longitude)
+                      VALUES ('Baku', 'AZ', 40.4093, 49.8671),
+                             ('Tbilisi', 'GE', 41.7151, 44.8271);
+                  END IF;
+              END;
+              $copy_locations$;
+      rollback:
+        - dropTable:
+            schemaName: public
+            tableName: weather_locations

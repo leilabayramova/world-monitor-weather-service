@@ -1,0 +1,70 @@
+databaseChangeLog:
+  - logicalFilePath: db/changelog/008-drop-postgresql-sync-status.sql
+  - changeSet:
+      id: drop-postgresql-sync-status
+      author: weather
+      validCheckSum: 9:4cbdc3a96c015a1af94547f7b91c44ca
+      changes:
+        - dropTable:
+            tableName: sync_status
+      rollback:
+        - createTable:
+            tableName: sync_status
+            columns:
+              - column:
+                  name: source_id
+                  type: integer
+                  constraints:
+                    nullable: false
+                    foreignKeyName: sync_status_source_id_fkey
+                    references: sources(id)
+              - column:
+                  name: service_id
+                  type: integer
+                  constraints:
+                    nullable: false
+                    foreignKeyName: sync_status_service_id_fkey
+                    references: services(id)
+              - column:
+                  name: sync_type
+                  type: 'varchar(30)'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_fetched_at
+                  type: timestamptz
+              - column:
+                  name: last_synced_at
+                  type: timestamptz
+              - column:
+                  name: last_success_at
+                  type: timestamptz
+              - column:
+                  name: status
+                  type: 'varchar(15)'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: consecutive_failures
+                  type: integer
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_error_at
+                  type: timestamptz
+              - column:
+                  name: last_error_code
+                  type: 'varchar(40)'
+              - column:
+                  name: last_error
+                  type: text
+              - column:
+                  name: updated_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: sync_status
+            columnNames: 'source_id, service_id, sync_type'
+            constraintName: sync_status_pkey

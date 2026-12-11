@@ -1,0 +1,114 @@
+databaseChangeLog:
+  - logicalFilePath: db/changelog/002-create-weather-item-versions.sql
+  - changeSet:
+      id: create-weather-item-versions
+      author: weather
+      validCheckSum: 9:fec67ddfdaac08074ff83acbd4cc7484
+      changes:
+        - createTable:
+            tableName: weather_items_versions
+            columns:
+              - column:
+                  name: id
+                  type: bigint
+                  autoIncrement: true
+                  generationType: ALWAYS
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: weather_items_versions_pkey
+                    nullable: false
+              - column:
+                  name: item_id
+                  type: bigint
+                  constraints:
+                    nullable: false
+                    foreignKeyName: weather_items_versions_item_id_fkey
+                    references: weather_items(id)
+              - column:
+                  name: version
+                  type: integer
+                  constraints:
+                    nullable: false
+              - column:
+                  name: external_id
+                  type: 'varchar(150)'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source_id
+                  type: integer
+                  constraints:
+                    nullable: false
+                    foreignKeyName: weather_items_versions_source_id_fkey
+                    references: sources(id)
+              - column:
+                  name: title
+                  type: 'varchar(500)'
+              - column:
+                  name: occurred_at
+                  type: timestamptz
+              - column:
+                  name: ingested_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source_updated_at
+                  type: timestamptz
+              - column:
+                  name: first_seen_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payload_hash
+                  type: 'varchar(128)'
+              - column:
+                  name: status
+                  type: 'varchar(30)'
+                  constraints:
+                    nullable: false
+              - column:
+                  name: country_code
+                  type: 'varchar(2)'
+              - column:
+                  name: latitude
+                  type: 'double precision'
+              - column:
+                  name: longitude
+                  type: 'double precision'
+              - column:
+                  name: geom
+                  type: 'geometry(Point, 4326)'
+              - column:
+                  name: area_geom
+                  type: 'geometry(Geometry, 4326)'
+              - column:
+                  name: temperature_c
+                  type: numeric
+              - column:
+                  name: wind_speed_kmh
+                  type: numeric
+              - column:
+                  name: weather_code
+                  type: smallint
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: timestamptz
+              - column:
+                  name: archived_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: weather_items_versions
+            columnNames: 'item_id, version'
+            constraintName: weather_items_versions_item_id_version_key
+      rollback:
+        - dropTable:
+            tableName: weather_items_versions

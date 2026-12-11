@@ -1,0 +1,46 @@
+databaseChangeLog:
+  - logicalFilePath: db/changelog/005-create-ingestion-rejections.sql
+  - changeSet:
+      id: create-ingestion-rejections
+      author: weather
+      validCheckSum: 9:e0233cd832061a11d6113dc399632f52
+      changes:
+        - createTable:
+            tableName: ingestion_rejections
+            columns:
+              - column:
+                  name: id
+                  type: bigint
+                  autoIncrement: true
+                  generationType: ALWAYS
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: ingestion_rejections_pkey
+                    nullable: false
+              - column:
+                  name: service_id
+                  type: integer
+                  constraints:
+                    foreignKeyName: ingestion_rejections_service_id_fkey
+                    references: services(id)
+              - column:
+                  name: source_id
+                  type: integer
+                  constraints:
+                    nullable: false
+                    foreignKeyName: ingestion_rejections_source_id_fkey
+                    references: sources(id)
+              - column:
+                  name: external_id
+                  type: 'varchar(150)'
+              - column:
+                  name: message
+                  type: text
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            tableName: ingestion_rejections
