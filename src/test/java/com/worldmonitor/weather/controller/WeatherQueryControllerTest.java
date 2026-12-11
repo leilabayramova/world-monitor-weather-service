@@ -1,0 +1,142 @@
+package com.worldmonitor.weather.controller;
+
+import java.time.OffsetDateTime;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers(disabledWithoutDocker = true)
+class WeatherQueryControllerTest {
+    private static final String ITEMS = "/weather/v1/items";
+    private static final OffsetDateTime OBSERVED_AT = OffsetDateTime.parse("2026-12-09T08:00:00Z");
+
+    @Container
+    static final PostgreSQLContainer<?> database = new PostgreSQLContainer<>(
+            DockerImageName.parse("postgis/postgis:17-3.5").asCompatibleSubstituteFor("postgres"));
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", database::getJdbcUrl);
+        registry.add("spring.datasource.username", database::getUsername);
+        registry.add("spring.datasource.password", database::getPassword);
+    }
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    ObjectMapper json;
+
+    @BeforeEach
+    void clearWeather() {
+        jdbc.sql("TRUNCATE weather_items_versions, weather_items").update();
+    }
+
+    @Test
+    void findsObservationsWithinTenKilometersOfBaku() throws Exception {
+        seed("baku", OBSERVED_AT, 40.4093, 49.8671);
+        seed("near-baku", OBSERVED_AT.minusMinutes(1), 40.43, 49.86);
+        seed("outside-baku", OBSERVED_AT.plusMinutes(1), 40.65, 49.8);
+        seed("unknown-location", OBSERVED_AT, null, null);
+
+        mvc.perform(get(ITEMS).param("near", "40.4093,49.8671").param("radius_km", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].external_id").value("baku"))
+                .andExpect(jsonPath("$.data[0].source").value("open_meteo"))
+                .andExpect(jsonPath("$.data[0].temperature_c").value(7.7))
+                .andExpect(jsonPath("$.data[1].external_id").value("near-baku"));
+    }
+
+    @Test
+    void paginatesTiesAndRowsWithNoOccurrenceTime() throws Exception {
+        seed("first", OBSERVED_AT, 40.41, 49.87);
+        seed("second", OBSERVED_AT, 40.41, 49.87);
+        seed("undated-first", null, 40.41, 49.87);
+        seed("undated-second", null, 40.41, 49.87);
+
+        String firstCursor = page("second", null);
+        String secondCursor = page("first", firstCursor);
+        String thirdCursor = page("undated-second", secondCursor);
+        assertThat(page("undated-first", thirdCursor)).isNull();
+    }
+
+    @Test
+    void rejectsInvalidFilters() throws Exception {
+        mvc.perform(get(ITEMS).param("near", "40,49")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("near", "99,49").param("radius_km", "10")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("near", "40,49").param("radius_km", "-1")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("limit", "201")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("cursor", "bad")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void postgisUsesTheGeographyIndexForTheRadiusPredicate() {
+        jdbc.sql("""
+                INSERT INTO weather_items (
+                    source_id, external_id, ingested_at, first_seen_at, created_at, status, latitude, longitude
+                )
+                SELECT s.id, n::text, now(), now(), now(), 'active', -60 + (n % 1200) / 10.0,
+                       -170 + (n % 3400) / 10.0
+                FROM generate_series(1, 6000) series(n)
+                CROSS JOIN sources s WHERE s.name = 'open_meteo'
+                """).update();
+        jdbc.sql("ANALYZE weather_items").update();
+
+        var plan = jdbc.sql("""
+                EXPLAIN SELECT id FROM weather_items
+                WHERE ST_DWithin(CAST(geom AS geography),
+                    CAST(ST_SetSRID(ST_MakePoint(49.8671, 40.4093), 4326) AS geography), 10000)
+                """).query(String.class).list();
+        assertThat(String.join("\n", plan)).contains("weather_items_geography_idx");
+    }
+
+    private String page(String expectedId, String cursor) throws Exception {
+        var request = get(ITEMS).param("limit", "1");
+        if (cursor != null) {
+            request.param("cursor", cursor);
+        }
+        var response = mvc.perform(request)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].external_id").value(expectedId))
+                .andReturn();
+        var next = json.readTree(response.getResponse().getContentAsByteArray()).path("page").path("next_cursor");
+        return next.isNull() ? null : next.asText();
+    }
+
+    private void seed(String id, OffsetDateTime occurredAt, Double latitude, Double longitude) {
+        jdbc.sql("""
+                INSERT INTO weather_items (
+                    source_id, external_id, occurred_at, ingested_at, first_seen_at, created_at, status,
+                    latitude, longitude, temperature_c, wind_speed_kmh, weather_code
+                )
+                SELECT id, :externalId, CAST(:occurredAt AS timestamptz), now(), now(), now(), 'active',
+                       CAST(:latitude AS double precision), CAST(:longitude AS double precision), 7.7, 9.7, 3
+                FROM sources WHERE name = 'open_meteo'
+                """).param("externalId", id).param("occurredAt", occurredAt)
+                .param("latitude", latitude).param("longitude", longitude).update();
+    }
+}
