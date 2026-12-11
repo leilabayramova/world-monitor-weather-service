@@ -1,1 +1,31 @@
-databaseChangeLog: []
+databaseChangeLog:
+  - include:
+      file: 001-create-weather-items.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 002-create-weather-item-versions.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 003-create-services.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 004-create-sync-status.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 005-create-ingestion-rejections.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 006-register-open-meteo.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 007-index-weather-geography.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 008-drop-postgresql-sync-status.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 009-register-weather-api.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: 010-create-weather-locations.yaml
+      relativeToChangelogFile: true

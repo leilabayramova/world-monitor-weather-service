@@ -1,0 +1,17 @@
+databaseChangeLog:
+  - logicalFilePath: db/changelog/009-register-weather-api.sql
+  - changeSet:
+      id: register-weather-api
+      author: weather
+      validCheckSum: 9:ce280e1fbca2bc3c359f446257a578b5
+      changes:
+        - insert:
+            tableName: sources
+            columns:
+              - column:
+                  name: name
+                  value: weather_api
+      rollback:
+        - delete:
+            tableName: sources
+            where: 'name = ''weather_api'''

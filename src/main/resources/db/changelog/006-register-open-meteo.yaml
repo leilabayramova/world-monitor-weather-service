@@ -1,0 +1,17 @@
+databaseChangeLog:
+  - logicalFilePath: db/changelog/006-register-open-meteo.sql
+  - changeSet:
+      id: register-open-meteo
+      author: weather
+      validCheckSum: 9:c72f48af4d79e4b3bc5d6accc4338350
+      changes:
+        - insert:
+            tableName: sources
+            columns:
+              - column:
+                  name: name
+                  value: open_meteo
+      rollback:
+        - delete:
+            tableName: sources
+            where: 'name = ''open_meteo'''

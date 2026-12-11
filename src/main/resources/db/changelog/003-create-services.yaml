@@ -1,0 +1,31 @@
+databaseChangeLog:
+  - logicalFilePath: db/changelog/003-create-services.sql
+  - changeSet:
+      id: create-services
+      author: weather
+      validCheckSum: 9:7deddeddd1580de91a3b867c331c5149
+      changes:
+        - createTable:
+            tableName: services
+            columns:
+              - column:
+                  name: id
+                  type: integer
+                  autoIncrement: true
+                  generationType: ALWAYS
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: services_pkey
+                    nullable: false
+              - column:
+                  name: name
+                  type: varchar
+        - insert:
+            tableName: services
+            columns:
+              - column:
+                  name: name
+                  value: weather
+      rollback:
+        - dropTable:
+            tableName: services
