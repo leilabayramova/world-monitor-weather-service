@@ -10,7 +10,7 @@ Start Docker Desktop and run this command from the project root:
 docker compose up --build -d
 ```
 
-Compose starts PostgreSQL/PostGIS, waits for the database to accept connections, and starts the Weather service. Liquibase applies the database migrations during service startup.
+Compose starts PostgreSQL/PostGIS and Redis, waits for both services to be ready, and starts the Weather service. Liquibase applies the database migrations during service startup.
 
 Open the [readiness endpoint](http://localhost:8080/actuator/health/readiness) and check for `"status": "UP"`. To follow the service logs, run `docker compose logs -f weather-service`.
 
@@ -29,8 +29,8 @@ Set these environment variables before starting Compose or put them in a local `
 | Table | Purpose |
 | --- | --- |
 | `sources` | Registers data providers. |
+| `weather_locations` | Stores the locations available for scheduled synchronization. |
 | `services` | Registers services that own synchronization and rejection records. |
-| `sync_status` | Tracks synchronization attempts, successes, and failures. |
 | `ingestion_rejections` | Stores rejected records and their error messages. |
 | `weather_items` | Holds current weather records, identified by `(source_id, external_id)`. |
 | `weather_items_versions` | Holds historical versions, identified by `(item_id, version)`. |
@@ -44,6 +44,30 @@ docker compose exec weather-db psql -U weather -d weather
 ```
 
 Use `\dt` to list the tables and `\d weather_items` to inspect the current weather table. Use `\q` to exit.
+
+## Scheduled synchronization
+
+To fetch and store current observations for the enabled rows in `public.weather_locations`, set `WEATHER_SYNC_ENABLED=true` in your local `.env` file and run `docker compose up --build -d`. Synchronization runs at startup, then waits 15 minutes between attempts. Set `WEATHER_SYNC_INTERVAL` to an ISO-8601 duration such as `PT15M` to change the delay.
+
+Redis records the last attempt, the last fetch, and the last successful attempt under `weather:sync:open_meteo:current`. One failure sets the status to `degraded`. Three consecutive failures set it to `failing`. A successful attempt clears the failure count. Inspect the synchronization status with:
+
+```sh
+docker compose exec weather-redis redis-cli HGETALL weather:sync:open_meteo:current
+```
+
+## Fallback weather provider
+
+Set `WEATHER_API_KEY` in the local `.env` file to enable WeatherAPI.com. A timeout, connection error, HTTP 429, or HTTP 5xx from Open-Meteo switches the remaining locations in that cycle to WeatherAPI.com. The next cycle starts with Open-Meteo. The Redis hash `weather:sync:weather_api:current` records fallback attempts.
+
+## Query weather observations
+
+Use `GET /weather/v1/items` to read stored observations. For observations within 10 km of Baku:
+
+```http
+GET /weather/v1/items?near=40.4093,49.8671&radius_km=10
+```
+
+Use `near=latitude,longitude` and `radius_km` together. The default page size is 50 and the maximum is 200. Send `page.next_cursor` as `cursor` with the same filters to read the next page.
 
 ## Build the JAR
 
@@ -69,4 +93,4 @@ The build creates `build/libs/weather-service.jar`.
 docker compose down
 ```
 
-The named PostgreSQL volume preserves local data between runs.
+PostgreSQL and Redis use named volumes. Redis uses append-only persistence for synchronization status.

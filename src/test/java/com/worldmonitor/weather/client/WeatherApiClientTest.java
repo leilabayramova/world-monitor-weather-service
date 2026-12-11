@@ -1,0 +1,38 @@
+package com.worldmonitor.weather.client;
+
+import java.time.Instant;
+
+import com.worldmonitor.weather.mapper.WeatherObservationMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+class WeatherApiClientTest {
+    @Test
+    void readsWeatherApiUnitsAndNormalizesTheConditionCode() {
+        var builder = RestClient.builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new WeatherApiClient(builder, "https://weather.example", "test-key",
+                new WeatherObservationMapper());
+        long observedAt = Instant.parse("2026-12-10T10:00:00Z").getEpochSecond();
+        server.expect(request -> {
+            var uri = request.getURI();
+            assertThat(uri.getPath()).isEqualTo("/v1/current.json");
+            assertThat(uri.getQuery()).contains("key=test-key", "q=40.4093,49.8671");
+        }).andRespond(withSuccess("""
+                {"current":{"last_updated_epoch":%d,"temp_c":7.7,"wind_kph":9.7,"condition":{"code":1003}}}
+                """.formatted(observedAt), MediaType.APPLICATION_JSON));
+
+        var weather = client.fetchCurrent(40.4093, 49.8671);
+
+        assertThat(weather.observedAt()).isEqualTo(Instant.ofEpochSecond(observedAt));
+        assertThat(weather.temperatureC()).isEqualByComparingTo("7.7");
+        assertThat(weather.windSpeedKmh()).isEqualByComparingTo("9.7");
+        assertThat(weather.weatherCode()).isEqualTo(2);
+        server.verify();
+    }
+}
