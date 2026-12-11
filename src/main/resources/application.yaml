@@ -1,6 +1,16 @@
 spring:
   application:
     name: weather-service
+  http:
+    client:
+      connect-timeout: 3s
+      read-timeout: 5s
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      connect-timeout: 2s
+      timeout: 2s
   datasource:
     url: ${DB_URL}
     username: ${DB_USER}
@@ -18,4 +28,15 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db
+          include: readinessState,db,redis
+
+weather:
+  open-meteo:
+    base-url: ${OPEN_METEO_BASE_URL:https://api.open-meteo.com}
+  weather-api:
+    base-url: ${WEATHER_API_BASE_URL:https://api.weatherapi.com}
+    api-key: ${WEATHER_API_KEY:}
+  sync:
+    enabled: ${WEATHER_SYNC_ENABLED:false}
+    interval: ${WEATHER_SYNC_INTERVAL:PT15M}
+    failing-threshold: 3

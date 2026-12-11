@@ -13,14 +13,31 @@ services:
     volumes:
       - weather-data:/var/lib/postgresql/data
 
+  weather-redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - weather-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   weather-service:
     build: .
     environment:
       DB_URL: jdbc:postgresql://weather-db:5432/weather
+      REDIS_HOST: weather-redis
+      WEATHER_API_KEY: ${WEATHER_API_KEY:-}
+      WEATHER_SYNC_ENABLED: ${WEATHER_SYNC_ENABLED:-false}
+      WEATHER_SYNC_INTERVAL: ${WEATHER_SYNC_INTERVAL:-PT15M}
       DB_USER: ${WEATHER_DB_USER:-weather}
       DB_PASSWORD: ${WEATHER_DB_PASSWORD:-weather}
     depends_on:
       weather-db:
+        condition: service_healthy
+      weather-redis:
         condition: service_healthy
     ports:
       - "127.0.0.1:${WEATHER_PORT:-8080}:8080"
@@ -33,3 +50,4 @@ services:
 
 volumes:
   weather-data:
+  weather-redis-data:
