@@ -1,20 +1,27 @@
 package com.worldmonitor.weather.service;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 
+import com.worldmonitor.weather.client.WeatherProvider;
+import com.worldmonitor.weather.config.WeatherSyncProperties;
 import com.worldmonitor.weather.dao.dto.WeatherBoundingBox;
 import com.worldmonitor.weather.dao.dto.WeatherCursor;
 import com.worldmonitor.weather.dao.dto.WeatherItemFilters;
 import com.worldmonitor.weather.dao.dto.WeatherItemsResponse;
+import com.worldmonitor.weather.dao.dto.WeatherItemsResponse.Meta;
 import com.worldmonitor.weather.dao.dto.WeatherItemsResponse.Page;
 import com.worldmonitor.weather.dao.dto.WeatherRadius;
+import com.worldmonitor.weather.dao.entity.WeatherSyncStatus;
 import com.worldmonitor.weather.exception.InvalidWeatherQueryException;
 import com.worldmonitor.weather.repository.WeatherQueryRepository;
+import com.worldmonitor.weather.repository.WeatherSyncStatusRepository;
+import org.springframework.dao.DataAccessException;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,6 +30,8 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class WeatherQueryService {
     private final WeatherQueryRepository repository;
+    private final WeatherSyncStatusRepository syncStatuses;
+    private final WeatherSyncProperties syncProperties;
 
     public WeatherItemsResponse findItems(String near, Double radiusKm, String bbox, WeatherItemFilters filters, String cursor, int limit) {
         if (limit < 1 || limit > 200) {
@@ -30,12 +39,45 @@ public class WeatherQueryService {
         }
         var rows = repository.find(parseRadius(near, radiusKm), parseBoundingBox(bbox), validateFilters(filters),
                 parseCursor(cursor), limit + 1);
+        Meta meta = freshness(filters.source());
         if (rows.size() <= limit) {
-            return new WeatherItemsResponse(rows, new Page(null));
+            return new WeatherItemsResponse(rows, new Page(null), meta);
         }
         var data = List.copyOf(rows.subList(0, limit));
         var last = data.getLast();
-        return new WeatherItemsResponse(data, new Page(encodeCursor(last.occurredAt(), last.id())));
+        return new WeatherItemsResponse(data, new Page(encodeCursor(last.occurredAt(), last.id())), meta);
+    }
+//melumatin aktualligi yoxlanilir
+    private Meta freshness(String source) {
+        WeatherSyncStatus mostRecent = null;
+        Instant lastSuccess = null;
+        try {
+            for (WeatherProvider provider : WeatherProvider.values()) {
+                if (source != null && !source.equals(provider.source())) {
+                    continue;
+                }
+                WeatherSyncStatus status = syncStatuses.find(provider).orElse(null);
+                if (status == null) {
+                    continue;
+                }
+                // The fallback attempt can share the primary attempt's cycle timestamp.
+                if (mostRecent == null || !status.lastSyncedAt().isBefore(mostRecent.lastSyncedAt())) {
+                    mostRecent = status;
+                }
+                Instant success = status.lastSuccessAt();
+                if (success != null && (lastSuccess == null || success.isAfter(lastSuccess))) {
+                    lastSuccess = success;
+                }
+            }
+        } catch (DataAccessException exception) {
+            return new Meta(null, null, true, "unknown");
+        }
+        if (mostRecent == null) {
+            return new Meta(null, null, true, "unknown");
+        }
+        boolean stale = lastSuccess == null || "failing".equals(mostRecent.status())
+                || Instant.now().isAfter(lastSuccess.plus(syncProperties.interval().multipliedBy(3)));
+        return new Meta(mostRecent.lastSyncedAt(), lastSuccess, stale, mostRecent.status());
     }
 
     private static WeatherItemFilters validateFilters(WeatherItemFilters filters) {

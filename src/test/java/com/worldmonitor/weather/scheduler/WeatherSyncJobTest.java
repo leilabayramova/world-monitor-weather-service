@@ -49,7 +49,7 @@ import static org.mockito.Mockito.when;
 class WeatherSyncJobTest {
     private static final double LATITUDE = 40.4093;
     private static final double LONGITUDE = 49.8671;
-    private static final WeatherSyncProperties PROPERTIES = new WeatherSyncProperties(3);
+    private static final WeatherSyncProperties PROPERTIES = new WeatherSyncProperties(3, java.time.Duration.ofMinutes(15));
     private static final WeatherLocation BAKU =
             new WeatherLocation("Baku", "AZ", LATITUDE, LONGITUDE);
     private static final CurrentWeather CURRENT = new CurrentWeather(

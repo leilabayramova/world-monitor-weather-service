@@ -73,6 +73,10 @@ Use `bbox=west,south,east,north` to select observations within the visible map r
 
 Use `near=latitude,longitude` and `radius_km` together. The default page size is 50 and the maximum is 200. Send `page.next_cursor` as `cursor` with the same filters to read the next page.
 
+Responses include `meta.last_synced_at`, `meta.last_success_at`, `meta.status` and `meta.stale` from Redis. With `source`, the metadata is for that provider. Otherwise, the status comes from the latest attempt and the success time from the latest successful attempt across providers. The metadata reflects synchronization, independently of the observation dates selected by the filters.
+
+The data is stale when there is no known successful attempt, the latest status is `failing`, or the last successful attempt is older than three sync intervals (45 minutes by default). A stale response still returns stored observations with HTTP 200 and `X-Data-Stale: true`.
+
 ## Build the JAR
 
 Install JDK 21 for a local build. Use the included Gradle Wrapper.

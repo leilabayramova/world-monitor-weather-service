@@ -1,10 +1,13 @@
 package com.worldmonitor.weather.repository;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Optional;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 import com.worldmonitor.weather.client.WeatherProvider;
+import com.worldmonitor.weather.dao.entity.WeatherSyncStatus;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -44,6 +47,16 @@ public class WeatherSyncStatusRepository {
 
     private final StringRedisTemplate redis;
 
+    public Optional<WeatherSyncStatus> find(WeatherProvider provider) {
+        var values = redis.<String, String>opsForHash().multiGet(key(provider),
+                List.of("last_synced_at", "last_success_at", "status"));
+        if (values.getFirst() == null || values.get(2) == null) {
+            return Optional.empty();
+        }
+        Instant lastSuccess = values.get(1) == null ? null : Instant.parse(values.get(1));
+        return Optional.of(new WeatherSyncStatus(Instant.parse(values.getFirst()), lastSuccess, values.get(2)));
+    }
+
     public void recordSuccess(WeatherProvider provider, OffsetDateTime attemptedAt, OffsetDateTime fetchedAt) {
         update(provider, attemptedAt, fetchedAt, 1, "", "");
     }
@@ -53,11 +66,15 @@ public class WeatherSyncStatusRepository {
         update(provider, attemptedAt, fetchedAt, failingThreshold, code, message);
     }
 
+    private static String key(WeatherProvider provider) {
+        return "weather:sync:" + provider.source() + ":current";
+    }
+
     private void update(WeatherProvider provider, OffsetDateTime attemptedAt, OffsetDateTime fetchedAt, int failingThreshold,
             String code, String message) {
         var attempted = attemptedAt.toInstant();
         long epochMicros = attempted.getEpochSecond() * 1_000_000 + attempted.getNano() / 1_000;
-        redis.execute(UPDATE_STATUS, List.of("weather:sync:" + provider.source() + ":current"),
+        redis.execute(UPDATE_STATUS, List.of(key(provider)),
                 Long.toString(epochMicros), attempted.truncatedTo(ChronoUnit.MICROS).toString(),
                 fetchedAt == null ? "" : fetchedAt.toInstant().toString(), Integer.toString(failingThreshold),
                 code, message);

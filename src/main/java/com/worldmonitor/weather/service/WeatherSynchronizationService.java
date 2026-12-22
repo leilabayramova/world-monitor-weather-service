@@ -15,7 +15,6 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
@@ -24,7 +23,6 @@ import static com.worldmonitor.weather.client.WeatherProvider.OPEN_METEO;
 import static com.worldmonitor.weather.client.WeatherProvider.WEATHER_API;
 
 @Service
-@EnableConfigurationProperties(WeatherSyncProperties.class)
 @ConditionalOnProperty(name = "weather.sync.enabled", havingValue = "true")
 @RequiredArgsConstructor
 public class WeatherSynchronizationService {

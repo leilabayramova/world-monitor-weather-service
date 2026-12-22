@@ -1,6 +1,10 @@
 package com.worldmonitor.weather.controller;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+
+import com.worldmonitor.weather.repository.WeatherSyncStatusRepository;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -9,15 +13,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+import static com.worldmonitor.weather.client.WeatherProvider.OPEN_METEO;
+import static com.worldmonitor.weather.client.WeatherProvider.WEATHER_API;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,12 +42,17 @@ class WeatherQueryControllerTest {
     static final PostgreSQLContainer<?> database = new PostgreSQLContainer<>(
             DockerImageName.parse("postgis/postgis:17-3.5").asCompatibleSubstituteFor("postgres"));
 
+    @Container
+    static final GenericContainer<?> redisContainer = new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
+            .withExposedPorts(6379);
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", database::getJdbcUrl);
         registry.add("spring.datasource.username", database::getUsername);
         registry.add("spring.datasource.password", database::getPassword);
+        registry.add("spring.data.redis.host", redisContainer::getHost);
+        registry.add("spring.data.redis.port", redisContainer::getFirstMappedPort);
     }
 
     @Autowired
@@ -50,10 +64,16 @@ class WeatherQueryControllerTest {
     @Autowired
     ObjectMapper json;
 
+    @Autowired
+    StringRedisTemplate redis;
+
+    @Autowired
+    WeatherSyncStatusRepository syncStatuses;
 
     @BeforeEach
     void clearWeather() {
         jdbc.sql("TRUNCATE weather_items_versions, weather_items").update();
+        redis.delete(List.of("weather:sync:open_meteo:current", "weather:sync:weather_api:current"));
     }
 
     @Test
@@ -138,6 +158,55 @@ class WeatherQueryControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].external_id").value("lower-bound"))
                 .andExpect(jsonPath("$.page.next_cursor").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void reportsFreshFallbackAndStalePrimaryWhenFilteringBySource() throws Exception {
+        var previous = OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(1).withNano(0);
+        var attempt = previous.plusSeconds(30);
+        syncStatuses.recordSuccess(OPEN_METEO, previous, previous);
+        syncStatuses.recordFailure(OPEN_METEO, attempt, null, 1, "http_503", "Unavailable");
+        syncStatuses.recordSuccess(WEATHER_API, attempt, attempt);
+
+        mvc.perform(get(ITEMS))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("X-Data-Stale"))
+                .andExpect(jsonPath("$.meta.last_success_at").value(attempt.toInstant().toString()))
+                .andExpect(jsonPath("$.meta.status").value("ok"))
+                .andExpect(jsonPath("$.meta.stale").value(false));
+
+        mvc.perform(get(ITEMS).param("source", "open_meteo"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Data-Stale", "true"))
+                .andExpect(jsonPath("$.meta.last_success_at").value(previous.toInstant().toString()))
+                .andExpect(jsonPath("$.meta.last_synced_at").value(attempt.toInstant().toString()))
+                .andExpect(jsonPath("$.meta.status").value("failing"))
+                .andExpect(jsonPath("$.meta.stale").value(true));
+    }
+
+    @Test
+    void keepsStoredObservationsWhenLastSuccessfulSyncIsOld() throws Exception {
+        var previous = OffsetDateTime.now(ZoneOffset.UTC).minusHours(1).withNano(0);
+        syncStatuses.recordSuccess(OPEN_METEO, previous, previous);
+        seed("saved", OBSERVED_AT, 40.41, 49.87);
+
+        mvc.perform(get(ITEMS))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Data-Stale", "true"))
+                .andExpect(jsonPath("$.data[0].external_id").value("saved"))
+                .andExpect(jsonPath("$.meta.last_success_at").value(previous.toInstant().toString()))
+                .andExpect(jsonPath("$.meta.status").value("ok"))
+                .andExpect(jsonPath("$.meta.stale").value(true));
+    }
+
+    @Test
+    void marksUnknownSyncStateAsStale() throws Exception {
+        mvc.perform(get(ITEMS))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Data-Stale", "true"))
+                .andExpect(jsonPath("$.meta.last_success_at").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.meta.status").value("unknown"))
+                .andExpect(jsonPath("$.meta.stale").value(true));
     }
 
     @Test
