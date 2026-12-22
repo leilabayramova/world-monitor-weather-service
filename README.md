@@ -67,6 +67,10 @@ Use `GET /weather/v1/items` to read stored observations. For observations within
 GET /weather/v1/items?near=40.4093,49.8671&radius_km=10
 ```
 
+Filter by `country` (for example `AZ`), `source` (for example `open_meteo`), and observation time using `from` (inclusive) and `to` (exclusive). Use ISO 8601 timestamps with an offset, such as `2026-12-09T08:00:00Z`.
+
+Use `bbox=west,south,east,north` to select observations within the visible map rectangle, including its edges (for example, `bbox=49.7,40.3,50,40.5`). Bounds use longitude, latitude in degrees. A west longitude greater than east denotes a rectangle crossing the antimeridian. The bounding box can be combined with other filters.
+
 Use `near=latitude,longitude` and `radius_km` together. The default page size is 50 and the maximum is 200. Send `page.next_cursor` as `cursor` with the same filters to read the next page.
 
 ## Build the JAR

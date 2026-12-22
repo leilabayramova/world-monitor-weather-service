@@ -5,8 +5,11 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 
+import com.worldmonitor.weather.dao.dto.WeatherBoundingBox;
 import com.worldmonitor.weather.dao.dto.WeatherCursor;
+import com.worldmonitor.weather.dao.dto.WeatherItemFilters;
 import com.worldmonitor.weather.dao.dto.WeatherItemsResponse;
 import com.worldmonitor.weather.dao.dto.WeatherItemsResponse.Page;
 import com.worldmonitor.weather.dao.dto.WeatherRadius;
@@ -21,17 +24,52 @@ import org.springframework.stereotype.Service;
 public class WeatherQueryService {
     private final WeatherQueryRepository repository;
 
-    public WeatherItemsResponse findItems(String near, Double radiusKm, String cursor, int limit) {
+    public WeatherItemsResponse findItems(String near, Double radiusKm, String bbox, WeatherItemFilters filters, String cursor, int limit) {
         if (limit < 1 || limit > 200) {
             throw invalid("limit must be between 1 and 200");
         }
-        var rows = repository.find(parseRadius(near, radiusKm), parseCursor(cursor), limit + 1);
+        var rows = repository.find(parseRadius(near, radiusKm), parseBoundingBox(bbox), validateFilters(filters),
+                parseCursor(cursor), limit + 1);
         if (rows.size() <= limit) {
             return new WeatherItemsResponse(rows, new Page(null));
         }
         var data = List.copyOf(rows.subList(0, limit));
         var last = data.getLast();
         return new WeatherItemsResponse(data, new Page(encodeCursor(last.occurredAt(), last.id())));
+    }
+
+    private static WeatherItemFilters validateFilters(WeatherItemFilters filters) {
+        String country = filters.country();
+        if (country != null && !country.matches("[A-Za-z]{2}")) {
+            throw invalid("country must be a two-letter code");
+        }
+        String source = filters.source();
+        if (source != null && (source.isBlank() || source.length() > 100)) {
+            throw invalid("source must be non-blank and at most 100 characters");
+        }
+        if (filters.from() != null && filters.to() != null && !filters.from().isBefore(filters.to())) {
+            throw invalid("from must be before to");
+        }
+        String countryCode = country == null ? null : country.toUpperCase(Locale.ROOT);
+        return new WeatherItemFilters(countryCode, source, filters.from(), filters.to());
+    }
+
+    private static WeatherBoundingBox parseBoundingBox(String bbox) {
+        if (bbox == null) {
+            return null;
+        }
+        String[] coordinates = bbox.split(",", -1);
+        if (coordinates.length != 4) {
+            throw invalid("bbox must be west,south,east,north");
+        }
+        double west = coordinate(coordinates[0], 180, "west");
+        double south = coordinate(coordinates[1], 90, "south");
+        double east = coordinate(coordinates[2], 180, "east");
+        double north = coordinate(coordinates[3], 90, "north");
+        if (south >= north || west == east || (west == 180 && east == -180)) {
+            throw invalid("bbox must have a positive width and height");
+        }
+        return new WeatherBoundingBox(west, south, east, north);
     }
 
     private static WeatherRadius parseRadius(String near, Double radiusKm) {

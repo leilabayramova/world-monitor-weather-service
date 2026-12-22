@@ -33,6 +33,7 @@ class WeatherQueryControllerTest {
     static final PostgreSQLContainer<?> database = new PostgreSQLContainer<>(
             DockerImageName.parse("postgis/postgis:17-3.5").asCompatibleSubstituteFor("postgres"));
 
+
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", database::getJdbcUrl);
@@ -48,6 +49,7 @@ class WeatherQueryControllerTest {
 
     @Autowired
     ObjectMapper json;
+
 
     @BeforeEach
     void clearWeather() {
@@ -71,6 +73,34 @@ class WeatherQueryControllerTest {
     }
 
     @Test
+    void findsObservationsInBoundingBoxIncludingItsBoundary() throws Exception {
+        seed("inside", OBSERVED_AT, 40.41, 49.86, "AZ", "open_meteo");
+        seed("boundary", OBSERVED_AT.minusMinutes(1), 40.3, 49.7, "AZ", "open_meteo");
+        seed("other-country", OBSERVED_AT.plusMinutes(1), 40.41, 49.86, "GE", "open_meteo");
+        seed("outside", OBSERVED_AT, 41.0, 49.86, "AZ", "open_meteo");
+        seed("no-location", OBSERVED_AT, null, null, "AZ", "open_meteo");
+
+        mvc.perform(get(ITEMS).param("bbox", "49.7,40.3,50,40.5").param("country", "AZ"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].external_id").value("inside"))
+                .andExpect(jsonPath("$.data[1].external_id").value("boundary"));
+    }
+
+    @Test
+    void handlesBoundingBoxAcrossTheAntimeridian() throws Exception {
+        seed("east", OBSERVED_AT, 0.0, 179.0);
+        seed("west", OBSERVED_AT.minusMinutes(1), 0.0, -179.0);
+        seed("outside", OBSERVED_AT.plusMinutes(1), 0.0, 0.0);
+
+        mvc.perform(get(ITEMS).param("bbox", "170,-10,-170,10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].external_id").value("east"))
+                .andExpect(jsonPath("$.data[1].external_id").value("west"));
+    }
+
+    @Test
     void paginatesTiesAndRowsWithNoOccurrenceTime() throws Exception {
         seed("first", OBSERVED_AT, 40.41, 49.87);
         seed("second", OBSERVED_AT, 40.41, 49.87);
@@ -84,12 +114,48 @@ class WeatherQueryControllerTest {
     }
 
     @Test
+    void combinesCountrySourceTimeAndRadiusAcrossPages() throws Exception {
+        seed("lower-bound", OBSERVED_AT, 40.41, 49.87, "AZ", "open_meteo");
+        seed("newer", OBSERVED_AT.plusMinutes(5), 40.41, 49.87, "AZ", "open_meteo");
+        seed("upper-bound", OBSERVED_AT.plusMinutes(10), 40.41, 49.87, "AZ", "open_meteo");
+        seed("other-source", OBSERVED_AT.plusMinutes(6), 40.41, 49.87, "AZ", "weather_api");
+        seed("other-country", OBSERVED_AT.plusMinutes(6), 40.41, 49.87, "GE", "open_meteo");
+        seed("outside-radius", OBSERVED_AT.plusMinutes(6), 40.65, 49.8, "AZ", "open_meteo");
+        seed("no-time", null, 40.41, 49.87, "AZ", "open_meteo");
+
+        var request = get(ITEMS).param("country", "az").param("source", "open_meteo")
+                .param("from", "2026-12-09T12:00:00+04:00").param("to", OBSERVED_AT.plusMinutes(10).toString())
+                .param("near", "40.4093,49.8671").param("radius_km", "10").param("bbox", "49.7,40.3,50,40.5").param("limit", "1");
+        var first = mvc.perform(request)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].external_id").value("newer"))
+                .andReturn();
+        String cursor = json.readTree(first.getResponse().getContentAsByteArray()).path("page").path("next_cursor").asText();
+
+        mvc.perform(request.param("cursor", cursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].external_id").value("lower-bound"))
+                .andExpect(jsonPath("$.page.next_cursor").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
     void rejectsInvalidFilters() throws Exception {
         mvc.perform(get(ITEMS).param("near", "40,49")).andExpect(status().isBadRequest());
         mvc.perform(get(ITEMS).param("near", "99,49").param("radius_km", "10")).andExpect(status().isBadRequest());
         mvc.perform(get(ITEMS).param("near", "40,49").param("radius_km", "-1")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("bbox", "49.7,40.3,50")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("bbox", "49.7,40.5,50,40.3")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("bbox", "181,40.3,50,40.5")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("bbox", "50,40.3,50,40.5")).andExpect(status().isBadRequest());
         mvc.perform(get(ITEMS).param("limit", "201")).andExpect(status().isBadRequest());
         mvc.perform(get(ITEMS).param("cursor", "bad")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("country", "AZE")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("source", " ")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("from", "2026-12-09")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("from", OBSERVED_AT.toString()).param("to", OBSERVED_AT.minusMinutes(1).toString()))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -128,15 +194,20 @@ class WeatherQueryControllerTest {
     }
 
     private void seed(String id, OffsetDateTime occurredAt, Double latitude, Double longitude) {
+        seed(id, occurredAt, latitude, longitude, null, "open_meteo");
+    }
+
+    private void seed(String id, OffsetDateTime occurredAt, Double latitude, Double longitude, String country, String source) {
         jdbc.sql("""
                 INSERT INTO weather_items (
                     source_id, external_id, occurred_at, ingested_at, first_seen_at, created_at, status,
-                    latitude, longitude, temperature_c, wind_speed_kmh, weather_code
+                    country_code, latitude, longitude, temperature_c, wind_speed_kmh, weather_code
                 )
-                SELECT id, :externalId, CAST(:occurredAt AS timestamptz), now(), now(), now(), 'active',
+                SELECT id, :externalId, CAST(:occurredAt AS timestamptz), now(), now(), now(), 'active', :country,
                        CAST(:latitude AS double precision), CAST(:longitude AS double precision), 7.7, 9.7, 3
-                FROM sources WHERE name = 'open_meteo'
+                FROM sources WHERE name = :source
                 """).param("externalId", id).param("occurredAt", occurredAt)
+                .param("country", country).param("source", source)
                 .param("latitude", latitude).param("longitude", longitude).update();
     }
 }

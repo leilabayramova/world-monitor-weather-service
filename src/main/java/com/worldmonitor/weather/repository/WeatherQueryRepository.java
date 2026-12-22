@@ -4,8 +4,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.worldmonitor.weather.dao.dto.WeatherBoundingBox;
 import com.worldmonitor.weather.dao.dto.WeatherCursor;
 import com.worldmonitor.weather.dao.dto.WeatherItemDto;
+import com.worldmonitor.weather.dao.dto.WeatherItemFilters;
 import com.worldmonitor.weather.dao.dto.WeatherRadius;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +19,7 @@ import org.springframework.stereotype.Repository;
 public class WeatherQueryRepository {
     private final JdbcClient jdbc;
 
-    public List<WeatherItemDto> find(WeatherRadius radius, WeatherCursor cursor, int limit) {
+    public List<WeatherItemDto> find(WeatherRadius radius, WeatherBoundingBox bbox, WeatherItemFilters filters, WeatherCursor cursor, int limit) {
         var sql = new StringBuilder("""
                 SELECT w.id, s.name AS source, w.external_id, w.occurred_at, w.ingested_at, w.country_code,
                        w.latitude, w.longitude, w.temperature_c, w.wind_speed_kmh, w.weather_code, w.version
@@ -26,6 +28,22 @@ public class WeatherQueryRepository {
                 WHERE true
                 """);
         Map<String, Object> parameters = new HashMap<>();
+        if (filters.country() != null) {
+            sql.append(" AND w.country_code = :country");
+            parameters.put("country", filters.country());
+        }
+        if (filters.source() != null) {
+            sql.append(" AND s.name = :source");
+            parameters.put("source", filters.source());
+        }
+        if (filters.from() != null) {
+            sql.append(" AND w.occurred_at >= :fromTime");
+            parameters.put("fromTime", filters.from());
+        }
+        if (filters.to() != null) {
+            sql.append(" AND w.occurred_at < :toTime");
+            parameters.put("toTime", filters.to());
+        }
         if (radius != null) {
             sql.append("""
                      AND ST_DWithin(CAST(w.geom AS geography),
@@ -34,6 +52,22 @@ public class WeatherQueryRepository {
             parameters.put("latitude", radius.latitude());
             parameters.put("longitude", radius.longitude());
             parameters.put("meters", radius.meters());
+        }
+        if (bbox != null) {
+            if (bbox.west() > bbox.east()) {
+                sql.append("""
+                         AND (ST_Intersects(w.geom, ST_MakeEnvelope(:west, :south, 180, :north, 4326))
+                          OR ST_Intersects(w.geom, ST_MakeEnvelope(-180, :south, :east, :north, 4326)))
+                        """);
+            } else {
+                sql.append("""
+                         AND ST_Intersects(w.geom, ST_MakeEnvelope(:west, :south, :east, :north, 4326))
+                        """);
+            }
+            parameters.put("west", bbox.west());
+            parameters.put("south", bbox.south());
+            parameters.put("east", bbox.east());
+            parameters.put("north", bbox.north());
         }
         if (cursor != null) {
             if (cursor.time() == null) {
