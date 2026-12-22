@@ -93,7 +93,9 @@ class WeatherQueryControllerTest {
                 assertThat(schema.path("maximum").asInt()).isEqualTo(200);
             }
         }
-        assertThat(operation.path("responses").has("400")).isTrue();
+        for (String code : List.of("400", "503", "500")) {
+            assertThat(operation.path("responses").path(code).path("content").has("application/problem+json")).isTrue();
+        }
         assertThat(operation.path("responses").path("200").path("headers").has("X-Data-Stale")).isTrue();
 
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
@@ -241,7 +243,10 @@ class WeatherQueryControllerTest {
         mvc.perform(get(ITEMS).param("bbox", "49.7,40.5,50,40.3")).andExpect(status().isBadRequest());
         mvc.perform(get(ITEMS).param("bbox", "181,40.3,50,40.5")).andExpect(status().isBadRequest());
         mvc.perform(get(ITEMS).param("bbox", "50,40.3,50,40.5")).andExpect(status().isBadRequest());
-        mvc.perform(get(ITEMS).param("limit", "201")).andExpect(status().isBadRequest());
+        mvc.perform(get(ITEMS).param("limit", "201"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.detail").value("limit must be between 1 and 200"));
         mvc.perform(get(ITEMS).param("cursor", "bad")).andExpect(status().isBadRequest());
         mvc.perform(get(ITEMS).param("country", "AZE")).andExpect(status().isBadRequest());
         mvc.perform(get(ITEMS).param("source", " ")).andExpect(status().isBadRequest());

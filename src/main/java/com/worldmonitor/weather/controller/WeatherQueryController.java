@@ -4,7 +4,6 @@ import java.time.OffsetDateTime;
 
 import com.worldmonitor.weather.dao.dto.WeatherItemFilters;
 import com.worldmonitor.weather.dao.dto.WeatherItemsResponse;
-import com.worldmonitor.weather.exception.InvalidWeatherQueryException;
 import com.worldmonitor.weather.service.WeatherQueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -16,13 +15,12 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/weather/v1")
@@ -41,7 +39,14 @@ class WeatherQueryController {
                             content = @Content(mediaType = "application/json",
                                     schema = @Schema(implementation = WeatherItemsResponse.class))),
                     @ApiResponse(responseCode = "400", description = "Invalid filter, cursor or page size",
-                            content = @Content)
+                            content = @Content(mediaType = "application/problem+json",
+                                    schema = @Schema(implementation = ProblemDetail.class))),
+                    @ApiResponse(responseCode = "503", description = "Weather data storage is unavailable",
+                            content = @Content(mediaType = "application/problem+json",
+                                    schema = @Schema(implementation = ProblemDetail.class))),
+                    @ApiResponse(responseCode = "500", description = "Unexpected server error",
+                            content = @Content(mediaType = "application/problem+json",
+                                    schema = @Schema(implementation = ProblemDetail.class)))
             })
     @GetMapping("/items")
     ResponseEntity<WeatherItemsResponse> items(
@@ -64,15 +69,11 @@ class WeatherQueryController {
             @RequestParam(required = false) String cursor,
             @Parameter(description = "Page size", schema = @Schema(type = "integer", format = "int32", minimum = "1", maximum = "200", defaultValue = "50"))
             @RequestParam(defaultValue = "50") int limit) {
-        try {
-            var response = queries.findItems(near, radiusKm, bbox, new WeatherItemFilters(country, source, from, to), cursor, limit);
-            var result = ResponseEntity.ok();
-            if (response.meta().stale()) {
-                result.header("X-Data-Stale", "true");
-            }
-            return result.body(response);
-        } catch (InvalidWeatherQueryException exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+        var response = queries.findItems(near, radiusKm, bbox, new WeatherItemFilters(country, source, from, to), cursor, limit);
+        var result = ResponseEntity.ok();
+        if (response.meta().stale()) {
+            result.header("X-Data-Stale", "true");
         }
+        return result.body(response);
     }
 }

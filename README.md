@@ -81,6 +81,8 @@ The data is stale when there is no known successful attempt, the latest status i
 
 With the service running, open [Swagger UI](http://localhost:8080/swagger-ui/index.html) to explore the API parameters and execute requests. The machine-readable OpenAPI specification is available at [OpenAPI JSON](http://localhost:8080/v3/api-docs).
 
+Invalid requests and server errors use standardized Problem Details JSON (`application/problem+json`). Invalid filters return HTTP 400, an unavailable data store returns HTTP 503, and unexpected failures return HTTP 500.
+
 ## Build the JAR
 
 Install JDK 21 for a local build. Use the included Gradle Wrapper.
