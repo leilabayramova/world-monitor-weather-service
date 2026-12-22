@@ -77,6 +77,29 @@ class WeatherQueryControllerTest {
     }
 
     @Test
+    void exposesWeatherApiDocumentationAndSwaggerUi() throws Exception {
+        var result = mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.info.title").value("World Monitor Weather API"))
+                .andReturn();
+        var operation = json.readTree(result.getResponse().getContentAsByteArray()).path("paths").path(ITEMS).path("get");
+        assertThat(operation.path("parameters").findValuesAsText("name"))
+                .containsExactlyInAnyOrder("near", "radius_km", "bbox", "country", "source", "from", "to", "cursor", "limit");
+        for (var parameter : operation.path("parameters")) {
+            if ("limit".equals(parameter.path("name").asText())) {
+                var schema = parameter.path("schema");
+                assertThat(schema.path("type").asText()).isEqualTo("integer");
+                assertThat(schema.path("minimum").asInt()).isEqualTo(1);
+                assertThat(schema.path("maximum").asInt()).isEqualTo(200);
+            }
+        }
+        assertThat(operation.path("responses").has("400")).isTrue();
+        assertThat(operation.path("responses").path("200").path("headers").has("X-Data-Stale")).isTrue();
+
+        mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    }
+
+    @Test
     void findsObservationsWithinTenKilometersOfBaku() throws Exception {
         seed("baku", OBSERVED_AT, 40.4093, 49.8671);
         seed("near-baku", OBSERVED_AT.minusMinutes(1), 40.43, 49.86);
