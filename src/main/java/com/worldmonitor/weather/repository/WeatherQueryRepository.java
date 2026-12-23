@@ -1,5 +1,6 @@
 package com.worldmonitor.weather.repository;
 
+import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +11,8 @@ import com.worldmonitor.weather.dao.dto.WeatherItemDto;
 import com.worldmonitor.weather.dao.dto.WeatherItemFilters;
 import com.worldmonitor.weather.dao.dto.WeatherLatestItemDto;
 import com.worldmonitor.weather.dao.dto.WeatherRadius;
+import com.worldmonitor.weather.dao.dto.WeatherStatisticsDto;
+import com.worldmonitor.weather.dao.entity.WeatherLocation;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -19,6 +22,34 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class WeatherQueryRepository {
     private final JdbcClient jdbc;
+
+    public WeatherStatisticsDto findStatistics(WeatherLocation location, OffsetDateTime from, OffsetDateTime to) {
+        return jdbc.sql("""
+                SELECT COUNT(*) AS observation_count,
+                       COUNT(temperature_c) AS temperature_count,
+                       COUNT(wind_speed_kmh) AS wind_speed_count,
+                       MIN(temperature_c) AS min_temperature_c,
+                       AVG(temperature_c) AS avg_temperature_c,
+                       MAX(temperature_c) AS max_temperature_c,
+                       MIN(wind_speed_kmh) AS min_wind_speed_kmh,
+                       AVG(wind_speed_kmh) AS avg_wind_speed_kmh,
+                       MAX(wind_speed_kmh) AS max_wind_speed_kmh
+                FROM (
+                    SELECT DISTINCT ON (occurred_at) temperature_c, wind_speed_kmh
+                    FROM weather_items
+                    WHERE latitude = :latitude AND longitude = :longitude
+                      AND (country_code = :country OR country_code IS NULL)
+                      AND occurred_at >= :fromTime AND occurred_at < :toTime
+                    ORDER BY occurred_at DESC, ingested_at DESC, id DESC
+                ) observations
+                """)
+                .param("latitude", location.latitude())
+                .param("longitude", location.longitude())
+                .param("country", location.countryCode())
+                .param("fromTime", from)
+                .param("toTime", to)
+                .query(WeatherStatisticsDto.class).single();
+    }
 
     public List<WeatherLatestItemDto> findLatest(String country) {
         var sql = new StringBuilder("""

@@ -85,6 +85,7 @@ class WeatherQueryControllerTest {
         var paths = json.readTree(result.getResponse().getContentAsByteArray()).path("paths");
         assertThat(paths.path("/weather/v1/latest").path("get").path("responses").has("200")).isTrue();
         assertThat(paths.path("/weather/v1/forecast").path("get").path("responses").has("200")).isTrue();
+        assertThat(paths.path("/weather/v1/statistics").path("get").path("responses").has("200")).isTrue();
         assertThat(paths.path("/weather/v1/alerts/active").path("get").path("responses").has("200")).isTrue();
         var operation = paths.path(ITEMS).path("get");
         assertThat(operation.path("parameters").findValuesAsText("name"))
@@ -137,6 +138,44 @@ class WeatherQueryControllerTest {
         mvc.perform(get("/weather/v1/latest").param("country", "AZE"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("country must be a two-letter code"));
+    }
+
+    @Test
+    void aggregatesStatisticsForLocationAndTimeRangeWithoutDuplicateTimestamps() throws Exception {
+        seed("first", OBSERVED_AT, 40.4093, 49.8671, "AZ", "open_meteo");
+        seed("duplicate", OBSERVED_AT, 40.4093, 49.8671, "AZ", "weather_api");
+        jdbc.sql("UPDATE weather_items SET ingested_at = :older, temperature_c = 99 WHERE external_id = 'duplicate'")
+                .param("older", OBSERVED_AT.minusDays(1)).update();
+        seed("second", OBSERVED_AT.plusMinutes(15), 40.4093, 49.8671, "AZ", "open_meteo");
+        jdbc.sql("UPDATE weather_items SET temperature_c = 12.3, wind_speed_kmh = NULL WHERE external_id = 'second'").update();
+        seed("outside-time", OBSERVED_AT.plusHours(1), 40.4093, 49.8671, "AZ", "open_meteo");
+        seed("other-city", OBSERVED_AT, 41.7151, 44.8271, "GE", "open_meteo");
+        long locationId = jdbc.sql("SELECT id FROM weather_locations WHERE city = 'Baku'").query(Long.class).single();
+
+        mvc.perform(get("/weather/v1/statistics").param("location_id", Long.toString(locationId))
+                        .param("from", OBSERVED_AT.toString()).param("to", OBSERVED_AT.plusHours(1).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.city").value("Baku"))
+                .andExpect(jsonPath("$.data.observation_count").value(2))
+                .andExpect(jsonPath("$.data.temperature_count").value(2))
+                .andExpect(jsonPath("$.data.wind_speed_count").value(1))
+                .andExpect(jsonPath("$.data.min_temperature_c").value(7.7))
+                .andExpect(jsonPath("$.data.avg_temperature_c").value(10.0))
+                .andExpect(jsonPath("$.data.max_temperature_c").value(12.3))
+                .andExpect(jsonPath("$.data.avg_wind_speed_kmh").value(9.7));
+
+        mvc.perform(get("/weather/v1/statistics").param("location_id", Long.toString(locationId))
+                        .param("from", OBSERVED_AT.minusDays(1).toString()).param("to", OBSERVED_AT.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.observation_count").value(0))
+                .andExpect(jsonPath("$.data.avg_temperature_c").value(org.hamcrest.Matchers.nullValue()));
+
+        mvc.perform(get("/weather/v1/statistics").param("location_id", Long.toString(locationId))
+                        .param("from", OBSERVED_AT.toString()).param("to", OBSERVED_AT.toString()))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/weather/v1/statistics").param("location_id", "99999999")
+                        .param("from", OBSERVED_AT.toString()).param("to", OBSERVED_AT.plusHours(1).toString()))
+                .andExpect(status().isNotFound());
     }
 
     @Test
