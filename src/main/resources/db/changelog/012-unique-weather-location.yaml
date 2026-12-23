@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - changeSet:
+      id: unique-weather-location
+      author: weather
+      changes:
+        - addUniqueConstraint:
+            tableName: weather_locations
+            columnNames: country_code, latitude, longitude
+            constraintName: weather_locations_country_coordinates_key
+      rollback:
+        - dropUniqueConstraint:
+            tableName: weather_locations
+            constraintName: weather_locations_country_coordinates_key

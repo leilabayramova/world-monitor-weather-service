@@ -5,6 +5,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 import com.worldmonitor.weather.repository.WeatherSyncStatusRepository;
+import com.worldmonitor.weather.repository.WeatherLocationRepository;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +29,9 @@ import static com.worldmonitor.weather.client.WeatherProvider.WEATHER_API;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -70,6 +74,9 @@ class WeatherQueryControllerTest {
     @Autowired
     WeatherSyncStatusRepository syncStatuses;
 
+    @Autowired
+    WeatherLocationRepository locationRepository;
+
     @BeforeEach
     void clearWeather() {
         jdbc.sql("TRUNCATE weather_items_versions, weather_items").update();
@@ -87,6 +94,8 @@ class WeatherQueryControllerTest {
         assertThat(paths.path("/weather/v1/forecast").path("get").path("responses").has("200")).isTrue();
         assertThat(paths.path("/weather/v1/statistics").path("get").path("responses").has("200")).isTrue();
         assertThat(paths.path("/weather/v1/alerts/active").path("get").path("responses").has("200")).isTrue();
+        assertThat(paths.path("/weather/v1/locations/search").path("get").path("responses").has("200")).isTrue();
+        assertThat(paths.path("/weather/v1/locations").path("post").path("responses").has("201")).isTrue();
         var operation = paths.path(ITEMS).path("get");
         assertThat(operation.path("parameters").findValuesAsText("name"))
                 .containsExactlyInAnyOrder("near", "radius_km", "bbox", "country", "source", "from", "to", "cursor", "limit");
@@ -138,6 +147,49 @@ class WeatherQueryControllerTest {
         mvc.perform(get("/weather/v1/latest").param("country", "AZE"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("country must be a two-letter code"));
+    }
+
+    @Test
+    void managesTrackedLocationsAndSchedulerSeesOnlyEnabledOnes() throws Exception {
+        String london = """
+                {"city":"London","country_code":"gb","latitude":51.5072,"longitude":-0.1276}
+                """;
+        try {
+            var response = mvc.perform(post("/weather/v1/locations")
+                            .contentType("application/json").content(london))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.country_code").value("GB"))
+                    .andExpect(jsonPath("$.enabled").value(true))
+                    .andReturn();
+            long id = json.readTree(response.getResponse().getContentAsByteArray()).path("id").asLong();
+
+            mvc.perform(get("/weather/v1/locations").param("country", "gb").param("enabled", "true"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+            assertThat(locationRepository.findEnabled(id)).isPresent();
+
+            mvc.perform(post("/weather/v1/locations").contentType("application/json").content(london))
+                    .andExpect(status().isConflict());
+            mvc.perform(put("/weather/v1/locations/" + id).contentType("application/json").content("""
+                    {"city":"London updated","country_code":"GB","latitude":51.5072,"longitude":-0.1276,"enabled":true}
+                    """)).andExpect(status().isOk()).andExpect(jsonPath("$.city").value("London updated"));
+            mvc.perform(patch("/weather/v1/locations/" + id + "/enabled").contentType("application/json")
+                            .content("{\"enabled\":false}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false));
+            assertThat(locationRepository.findEnabled(id)).isEmpty();
+            assertThat(locationRepository.findEnabled()).noneMatch(location -> location.city().equals("London updated"));
+            mvc.perform(get("/weather/v1/locations/" + id))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false));
+            mvc.perform(get("/weather/v1/locations").param("country", "GB").param("enabled", "false"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+
+            mvc.perform(post("/weather/v1/locations").contentType("application/json").content("""
+                    {"city":"Invalid","country_code":"GB","latitude":91,"longitude":0}
+                    """)).andExpect(status().isBadRequest());
+            mvc.perform(get("/weather/v1/locations/99999999")).andExpect(status().isNotFound());
+            mvc.perform(get("/weather/v1/locations/search").param("name", "a")).andExpect(status().isBadRequest());
+        } finally {
+            jdbc.sql("DELETE FROM weather_locations WHERE country_code = 'GB' AND latitude = 51.5072 AND longitude = -0.1276").update();
+        }
     }
 
     @Test

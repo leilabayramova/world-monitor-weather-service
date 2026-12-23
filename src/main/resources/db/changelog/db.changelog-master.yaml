@@ -32,3 +32,6 @@ databaseChangeLog:
   - include:
       file: 011-index-latest-weather.yaml
       relativeToChangelogFile: true
+  - include:
+      file: 012-unique-weather-location.yaml
+      relativeToChangelogFile: true
