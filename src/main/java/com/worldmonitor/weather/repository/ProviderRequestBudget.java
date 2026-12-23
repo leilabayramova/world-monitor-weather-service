@@ -42,6 +42,10 @@ public class ProviderRequestBudget { //xarici API sorğularının sayi,limite ne
         reserve("weather_api", 2800, 1000, 200, 5);
     }
 
+    public void reservePointLookup() {
+        reserve("point_lookup", 1000, 120, 30, 5);
+    }
+
     private void reserve(String source, int daily, int hourly, int minutely, int secondly) {
         Long allowed;
         try {

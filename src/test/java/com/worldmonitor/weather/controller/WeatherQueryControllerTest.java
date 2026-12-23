@@ -82,6 +82,9 @@ class WeatherQueryControllerTest {
     WeatherLocationSearchCache locationSearchCache;
 
     @Autowired
+    com.worldmonitor.weather.repository.WeatherPointCache weatherPointCache;
+
+    @Autowired
     org.springframework.web.client.RestClient.Builder restClientBuilder;
 
     @BeforeEach
@@ -154,6 +157,31 @@ class WeatherQueryControllerTest {
         mvc.perform(get("/weather/v1/latest").param("country", "AZE"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("country must be a two-letter code"));
+    }
+
+    @Test
+    void pointCacheBypassesBudgetAndUncachedPointsRespectTheBudget() throws Exception {
+        String budgetKey = "weather:budget:v1:point_lookup";
+        String pointKey = "weather:point:v1:51.507:-0.128";
+        try {
+            redis.delete(budgetKey);
+            for (int i = 0; i < 30; i++) {
+                redis.opsForZSet().add(budgetKey, "test-" + i, System.currentTimeMillis());
+            }
+            var point = new com.worldmonitor.weather.dao.dto.WeatherPointResponse(51.507, -0.128, "open_meteo",
+                    OBSERVED_AT.toInstant(), java.math.BigDecimal.valueOf(7.7), java.math.BigDecimal.TEN, 3);
+            weatherPointCache.save(pointKey, point);
+            assertThat(redis.getExpire(pointKey)).isBetween(890L, 900L);
+
+            mvc.perform(get("/weather/v1/current").param("latitude", "51.5072").param("longitude", "-0.1276"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.temperature_c").value(7.7));
+            mvc.perform(get("/weather/v1/current").param("latitude", "52.52").param("longitude", "13.4"))
+                    .andExpect(status().isTooManyRequests());
+            mvc.perform(get("/weather/v1/current").param("latitude", "91").param("longitude", "13.4"))
+                    .andExpect(status().isBadRequest());
+        } finally {
+            redis.delete(List.of(budgetKey, pointKey));
+        }
     }
 
     @Test
