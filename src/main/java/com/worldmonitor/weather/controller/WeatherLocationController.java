@@ -43,6 +43,12 @@ class WeatherLocationController {
         return locations.search(name, country, limit);
     }
 
+    @Operation(summary = "Add a starter set of 24 capital cities to weather tracking")
+    @PostMapping("/presets/global")
+    java.util.Map<String, Integer> addGlobalPreset() {
+        return java.util.Map.of("added", locations.addGlobalPreset());
+    }
+
     @Operation(summary = "List tracked weather locations", responses = {
             @ApiResponse(responseCode = "200", description = "Tracked locations"),
             @ApiResponse(responseCode = "400", description = "Invalid country filter")})

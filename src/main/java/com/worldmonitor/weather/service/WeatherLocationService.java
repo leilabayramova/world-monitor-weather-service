@@ -21,6 +21,33 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @RequiredArgsConstructor
 public class WeatherLocationService {
+    // Approximate capital city centres, based on the countries.world capital coordinate list.
+    private static final List<WeatherLocationRequest> GLOBAL_PRESET = List.of(
+            new WeatherLocationRequest("London", "GB", 51.51, -0.13, true),
+            new WeatherLocationRequest("Paris", "FR", 48.86, 2.35, true),
+            new WeatherLocationRequest("Berlin", "DE", 52.52, 13.4, true),
+            new WeatherLocationRequest("Ankara", "TR", 39.94, 32.84, true),
+            new WeatherLocationRequest("Moscow", "RU", 55.75, 37.62, true),
+            new WeatherLocationRequest("Cairo", "EG", 30.04, 31.24, true),
+            new WeatherLocationRequest("Nairobi", "KE", -1.29, 36.82, true),
+            new WeatherLocationRequest("Pretoria", "ZA", -25.75, 28.19, true),
+            new WeatherLocationRequest("Abuja", "NG", 9.06, 7.49, true),
+            new WeatherLocationRequest("Riyadh", "SA", 24.71, 46.68, true),
+            new WeatherLocationRequest("Abu Dhabi", "AE", 24.45, 54.4, true),
+            new WeatherLocationRequest("New Delhi", "IN", 28.61, 77.21, true),
+            new WeatherLocationRequest("Beijing", "CN", 39.9, 116.41, true),
+            new WeatherLocationRequest("Tokyo", "JP", 35.68, 139.76, true),
+            new WeatherLocationRequest("Seoul", "KR", 37.57, 126.98, true),
+            new WeatherLocationRequest("Bangkok", "TH", 13.76, 100.5, true),
+            new WeatherLocationRequest("Singapore", "SG", 1.35, 103.82, true),
+            new WeatherLocationRequest("Canberra", "AU", -35.29, 149.13, true),
+            new WeatherLocationRequest("Wellington", "NZ", -41.29, 174.78, true),
+            new WeatherLocationRequest("Ottawa", "CA", 45.42, -75.7, true),
+            new WeatherLocationRequest("Washington, D.C.", "US", 38.9, -77.04, true),
+            new WeatherLocationRequest("Mexico City", "MX", 19.43, -99.13, true),
+            new WeatherLocationRequest("Brasilia", "BR", -15.79, -47.88, true),
+            new WeatherLocationRequest("Buenos Aires", "AR", -34.6, -58.38, true)
+    );
     private final WeatherLocationRepository locations;
     private final OpenMeteoGeocodingClient geocoding;
     private final WeatherLocationSearchCache searchCache;
@@ -49,6 +76,14 @@ public class WeatherLocationService {
         } catch (RestClientException | InvalidWeatherObservationException exception) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Location search is temporarily unavailable");
         }
+    }
+
+    public int addGlobalPreset() {
+        int added = 0;
+        for (var location : GLOBAL_PRESET) {
+            added += locations.createPresetIfMissing(location);
+        }
+        return added;
     }
 
     public List<ManagedWeatherLocation> findAll(String country, Boolean enabled) {

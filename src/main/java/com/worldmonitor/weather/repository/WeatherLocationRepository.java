@@ -42,6 +42,18 @@ public class WeatherLocationRepository {
                 """).param("id", id).query(ManagedWeatherLocation.class).optional();
     }
 
+    public int createPresetIfMissing(WeatherLocationRequest request) {
+        return jdbc.sql("""
+                INSERT INTO public.weather_locations (city, country_code, latitude, longitude, enabled)
+                SELECT :city, :countryCode, :latitude, :longitude, :enabled
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM public.weather_locations
+                    WHERE country_code = :countryCode AND lower(city) = lower(:city)
+                )
+                ON CONFLICT (country_code, latitude, longitude) DO NOTHING
+                """).paramSource(request).update();
+    }
+
     public ManagedWeatherLocation create(WeatherLocationRequest request) {
         return jdbc.sql("""
                 INSERT INTO public.weather_locations (city, country_code, latitude, longitude, enabled)

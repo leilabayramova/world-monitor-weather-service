@@ -160,6 +160,17 @@ class WeatherQueryControllerTest {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
+    void addsGlobalPresetOnlyOnceAndPreservesPreviouslyTrackedLocations() throws Exception {
+        mvc.perform(post("/weather/v1/locations/presets/global"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.added").value(24));
+        mvc.perform(post("/weather/v1/locations/presets/global"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.added").value(0));
+        assertThat(locationRepository.findEnabled()).anyMatch(location -> location.city().equals("Tokyo"));
+        assertThat(locationRepository.findEnabled()).anyMatch(location -> location.city().equals("Baku"));
+    }
+
+    @Test
     void pointCacheBypassesBudgetAndUncachedPointsRespectTheBudget() throws Exception {
         String budgetKey = "weather:budget:v1:point_lookup";
         String pointKey = "weather:point:v1:51.507:-0.128";
