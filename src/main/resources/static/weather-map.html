@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="az">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>World Monitor | Weather Map</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: Inter, "Segoe UI", sans-serif;
+            color: #172b3b;
+            background: #eef3f6;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; }
+        header {
+            display: flex; align-items: center; justify-content: space-between; gap: 20px;
+            padding: 18px 28px; color: #f5fafc; background: #102c3d;
+        }
+        header h1 { font-size: 1.25rem; margin: 0 0 4px; }
+        header p { margin: 0; color: #b6d1dd; font-size: .85rem; }
+        button, select {
+            font: inherit; border: 1px solid #c7d6de; border-radius: 7px;
+            padding: 9px 12px; color: #17394b; background: white;
+        }
+        button { cursor: pointer; }
+        button:hover { background: #e6f1f5; }
+        button:disabled { cursor: wait; opacity: .65; }
+        #refresh { color: white; background: #176f84; border-color: #2994a8; white-space: nowrap; }
+        #refresh:hover { background: #23869a; }
+        main { padding: 20px; }
+        .toolbar {
+            display: flex; justify-content: space-between; align-items: center; gap: 12px;
+            margin-bottom: 14px; flex-wrap: wrap;
+        }
+        .toolbar label { font-size: .9rem; font-weight: 600; }
+        .toolbar select { margin-left: 8px; }
+        .toolbar-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+        #status { margin: 0; font-size: .86rem; color: #425b6a; }
+        #status.stale, #status.error { color: #9d4a00; font-weight: 600; }
+        .search-panel {
+            display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;
+        }
+        .search-panel input {
+            font: inherit; border: 1px solid #c7d6de; border-radius: 7px; padding: 9px 12px;
+            min-width: 180px; max-width: 100%;
+        }
+        .search-panel form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        #search-results { margin: 0 0 12px; padding: 0; list-style: none; }
+        #search-results li {
+            display: flex; justify-content: space-between; align-items: center; gap: 8px;
+            padding: 5px 8px; background: #fff; border-bottom: 1px solid #cbd9e0;
+        }
+        #search-results button:first-child { flex: 1; text-align: left; border: 0; }
+        #map-help { color: #526d7c; font-size: .85rem; margin: 0 0 12px; }
+        .layout {
+            display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px;
+            min-height: 540px;
+        }
+        #map { min-height: 540px; border: 1px solid #cbd9e0; border-radius: 12px; background: #cbdde5; }
+        aside {
+            display: flex; flex-direction: column; min-height: 0;
+            background: white; border: 1px solid #cbd9e0; border-radius: 12px;
+        }
+        aside h2 { font-size: 1rem; margin: 0; padding: 16px; border-bottom: 1px solid #e3eaee; }
+        #city-list { list-style: none; margin: 0; padding: 4px 0; overflow: auto; max-height: 65vh; }
+        #city-list li { border-bottom: 1px solid #e8eef1; }
+        #city-list button {
+            width: 100%; display: flex; justify-content: space-between; align-items: center;
+            border: 0; border-radius: 0; text-align: left; padding: 12px 16px;
+        }
+        .city-name { font-weight: 600; }
+        .city-country { color: #647986; font-size: .8rem; display: block; margin-top: 3px; }
+        .city-temperature { font-size: 1.05rem; font-weight: 700; white-space: nowrap; }
+        .empty-message { padding: 16px; color: #647986; font-size: .9rem; }
+        footer { color: #526d7c; font-size: .8rem; margin-top: 12px; }
+        footer a { color: #176f84; }
+        .weather-marker {
+            background: white; color: #17394b; display: flex; justify-content: center; align-items: center;
+            gap: 4px; border: 2px solid #2f8297; border-radius: 24px; box-shadow: 0 3px 10px #17394b44;
+            font: 700 14px "Segoe UI", sans-serif; white-space: nowrap;
+        }
+        .weather-popup h3 { margin: 0 0 10px; font-size: 1rem; }
+        .weather-popup p { margin: 6px 0; }
+        @media (max-width: 760px) {
+            header { padding: 16px; }
+            main { padding: 12px; }
+            .search-panel {
+            display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;
+        }
+        .search-panel input {
+            font: inherit; border: 1px solid #c7d6de; border-radius: 7px; padding: 9px 12px;
+            min-width: 180px; max-width: 100%;
+        }
+        .search-panel form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        #search-results { margin: 0 0 12px; padding: 0; list-style: none; }
+        #search-results li {
+            display: flex; justify-content: space-between; align-items: center; gap: 8px;
+            padding: 5px 8px; background: #fff; border-bottom: 1px solid #cbd9e0;
+        }
+        #search-results button:first-child { flex: 1; text-align: left; border: 0; }
+        #map-help { color: #526d7c; font-size: .85rem; margin: 0 0 12px; }
+        .layout { grid-template-columns: 1fr; min-height: 0; }
+            #map { min-height: 420px; }
+            #city-list { max-height: 240px; }
+        }
+    </style>
+</head>
+<body>
+<header>
+    <div>
+        <h1>World Monitor · Weather</h1>
+        <p>İzlənilən şəhərlərin son hava müşahidələri</p>
+    </div>
+    <button id="refresh" type="button">Yenilə</button>
+</header>
+<main>
+    <div class="toolbar">
+        <div class="toolbar-actions">
+            <label>Ölkə
+                <select id="country"><option value="">Bütün ölkələr</option></select>
+            </label>
+            <button id="fit" type="button">Şəhərləri göstər</button>
+        </div>
+        <p id="status" role="status" aria-live="polite">Məlumat yüklənir...</p>
+    </div>
+    <div class="search-panel">
+        <form id="location-search">
+            <label for="search-name">Şəhər axtar</label>
+            <input id="search-name" required minlength="2" maxlength="100" placeholder="London, Tokyo, Baku...">
+            <button type="submit" id="search-button">Axtar</button>
+        </form>
+        <button id="global-preset" type="button">24 əsas şəhəri izləməyə əlavə et</button>
+    </div>
+    <ul id="search-results"></ul>
+    <p id="map-help">Xəritədə istənilən nöqtəyə klikləyərək cari hava vəziyyətini də yoxlaya bilərsən.</p>
+    <div class="layout">
+        <div id="map" aria-label="Hava məlumatları xəritəsi"></div>
+        <aside>
+            <h2>Şəhərlər <span id="city-count"></span></h2>
+            <ul id="city-list"></ul>
+        </aside>
+    </div>
+    <footer>
+        Hava məlumatları <a href="https://open-meteo.com/">Open-Meteo.com</a> və
+        <a href="https://www.weatherapi.com/">WeatherAPI.com</a> vasitəsilə əldə edilir.
+    </footer>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+    const status = document.getElementById("status");
+    const refresh = document.getElementById("refresh");
+    const country = document.getElementById("country");
+    const cityList = document.getElementById("city-list");
+
+    if (typeof L === "undefined") {
+        status.textContent = "Leaflet yüklənmədi. İnternet bağlantısını yoxlayın.";
+        status.className = "error";
+        refresh.disabled = true;
+        document.getElementById("fit").disabled = true;
+    } else {
+        initializeMap();
+    }
+
+    function initializeMap() {
+        const map = L.map("map").setView([25, 20], 2);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        }).addTo(map);
+
+        const markers = L.layerGroup().addTo(map);
+        let observations = [];
+        let meta = null;
+        let loaded = false;
+
+        const searchForm = document.getElementById("location-search");
+        const searchButton = document.getElementById("search-button");
+        const searchResults = document.getElementById("search-results");
+        const presetButton = document.getElementById("global-preset");
+        let pointMarker = null;
+        let pointLoading = false;
+
+        async function showPoint(latitude, longitude, city) {
+            if (pointLoading) return;
+            pointLoading = true;
+            const point = map.wrapLatLng(L.latLng(latitude, longitude));
+            if (pointMarker) pointMarker.remove();
+            pointMarker = L.circleMarker(point, {
+                color: "#e37b20", fillColor: "#f29c38", fillOpacity: .85, radius: 9
+            }).addTo(map);
+            pointMarker.bindPopup("Cari hava yüklənir...").openPopup();
+            try {
+                const params = new URLSearchParams({
+                    latitude: point.lat.toFixed(3), longitude: point.lng.toFixed(3)
+                });
+                const response = await fetch("/weather/v1/current?" + params);
+                if (!response.ok) {
+                    throw new Error(response.status === 429
+                        ? "Cari hava sorğusu limiti dolub. Bir qədər sonra yenidən yoxlayın."
+                        : "Cari hava məlumatı əlçatan deyil (HTTP " + response.status + ").");
+                }
+                const data = await response.json();
+                data.city = city || data.latitude + ", " + data.longitude;
+                data.selected_point = true;
+                pointMarker.setPopupContent(createPopup(data, weatherCondition(data.weather_code))).openPopup();
+
+                if (!city) {
+                    try {
+                        const nearbyResponse = await fetch("/weather/v1/locations/reverse?" + params);
+                        if (nearbyResponse.ok) {
+                            const nearby = (await nearbyResponse.json()).location;
+                            if (nearby?.name) {
+                                data.city = nearby.name;
+                                data.country = nearby.country;
+                                data.nearby_location = true;
+                                pointMarker.setPopupContent(createPopup(data, weatherCondition(data.weather_code))).openPopup();
+                            }
+                        }
+                    } catch (error) {
+                        // The weather result remains visible if location lookup fails.
+                    }
+                }
+            } catch (error) {
+                const message = document.createElement("p");
+                message.textContent = error.message;
+                pointMarker.setPopupContent(message).openPopup();
+            } finally {
+                pointLoading = false;
+            }
+        }
+
+        map.on("click", event => showPoint(event.latlng.lat, event.latlng.lng));
+
+        searchForm.addEventListener("submit", async event => {
+            event.preventDefault();
+            searchButton.disabled = true;
+            searchResults.replaceChildren();
+            status.textContent = "Şəhər axtarılır...";
+            try {
+                const params = new URLSearchParams({ name: document.getElementById("search-name").value, limit: "10" });
+                const response = await fetch("/weather/v1/locations/search?" + params);
+                if (!response.ok) throw new Error("HTTP " + response.status);
+                const payload = await response.json();
+                for (const location of payload.data) {
+                    const row = document.createElement("li");
+                    const view = document.createElement("button");
+                    view.type = "button";
+                    view.textContent = [location.city, location.admin1, location.country_code].filter(Boolean).join(", ");
+                    view.addEventListener("click", () => {
+                        map.setView([location.latitude, location.longitude], 9);
+                        showPoint(location.latitude, location.longitude, location.city);
+                    });
+                    const track = document.createElement("button");
+                    track.type = "button";
+                    track.textContent = "İzləməyə əlavə et";
+                    track.addEventListener("click", async () => {
+                        track.disabled = true;
+                        try {
+                            const saved = await fetch("/weather/v1/locations", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                    city: location.city, country_code: location.country_code,
+                                    latitude: location.latitude, longitude: location.longitude, enabled: true
+                                })
+                            });
+                            if (saved.status === 409) {
+                                track.textContent = "Artıq mövcuddur";
+                            } else if (saved.ok) {
+                                track.textContent = "Əlavə edildi";
+                                status.textContent = "Şəhər növbəti sinxronizasiya dövründə görünəcək.";
+                            } else {
+                                throw new Error("HTTP " + saved.status);
+                            }
+                        } catch (error) {
+                            status.textContent = "Şəhər əlavə edilmədi (" + error.message + ").";
+                            track.disabled = false;
+                        }
+                    });
+                    row.append(view, track);
+                    searchResults.append(row);
+                }
+                status.textContent = payload.data.length + " axtarış nəticəsi";
+            } catch (error) {
+                status.textContent = "Axtarış uğursuz oldu (" + error.message + ").";
+            } finally {
+                searchButton.disabled = false;
+            }
+        });
+
+        presetButton.addEventListener("click", async () => {
+            presetButton.disabled = true;
+            try {
+                const response = await fetch("/weather/v1/locations/presets/global", { method: "POST" });
+                if (!response.ok) throw new Error("HTTP " + response.status);
+                const result = await response.json();
+                status.textContent = result.added + " yeni şəhər əlavə edildi. Məlumatlar növbəti sync dövründə görünəcək.";
+            } catch (error) {
+                status.textContent = "Şəhərlər əlavə edilmədi (" + error.message + ").";
+            } finally {
+                presetButton.disabled = false;
+            }
+        });
+
+        function fitMarkers() {
+            const points = markers.getLayers().map(marker => marker.getLatLng());
+            if (points.length) {
+                map.fitBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 9 });
+            } else {
+                map.setView([25, 20], 2);
+            }
+        }
+
+        function render() {
+            markers.clearLayers();
+            cityList.replaceChildren();
+            const visible = observations.filter(item => !country.value || item.country_code === country.value);
+            document.getElementById("city-count").textContent = "(" + visible.length + ")";
+
+            for (const item of visible) {
+                const temperature = formatMeasurement(item.temperature_c, "°C");
+                const weather = weatherCondition(item.weather_code);
+                const iconContent = document.createElement("span");
+                iconContent.textContent = weather.icon + " " + temperature;
+                const icon = L.divIcon({
+                    className: "weather-marker",
+                    html: iconContent,
+                    iconSize: [95, 36],
+                    iconAnchor: [47, 18]
+                });
+                const marker = L.marker([item.latitude, item.longitude], { icon, title: item.city })
+                    .bindPopup(createPopup(item, weather))
+                    .addTo(markers);
+
+                const row = document.createElement("li");
+                const button = document.createElement("button");
+                button.type = "button";
+                const label = document.createElement("span");
+                const city = document.createElement("span");
+                city.className = "city-name";
+                city.textContent = item.city;
+                const code = document.createElement("span");
+                code.className = "city-country";
+                code.textContent = item.country_code || "";
+                label.append(city, code);
+                const measure = document.createElement("span");
+                measure.className = "city-temperature";
+                measure.textContent = weather.icon + " " + temperature;
+                button.append(label, measure);
+                button.addEventListener("click", () => {
+                    map.setView(marker.getLatLng(), Math.max(map.getZoom(), 9));
+                    marker.openPopup();
+                });
+                row.append(button);
+                cityList.append(row);
+            }
+
+            if (!visible.length) {
+                const empty = document.createElement("li");
+                empty.className = "empty-message";
+                empty.textContent = "Bu seçim üzrə saxlanılmış hava müşahidəsi yoxdur.";
+                cityList.append(empty);
+            }
+
+            status.className = meta?.stale ? "stale" : "";
+            const updated = meta?.last_success_at ? " · Son sync: " + formatTime(meta.last_success_at) : "";
+            status.textContent = visible.length + " şəhər" + updated + (meta?.stale ? " · Məlumat köhnəlmiş ola bilər" : "");
+        }
+
+        function updateCountries() {
+            const previous = country.value;
+            country.replaceChildren(new Option("Bütün ölkələr", ""));
+            const codes = [...new Set(observations.map(item => item.country_code).filter(Boolean))].sort();
+            for (const code of codes) {
+                country.add(new Option(code, code));
+            }
+            if (codes.includes(previous)) {
+                country.value = previous;
+            }
+        }
+
+        async function loadWeather() {
+            refresh.disabled = true;
+            status.className = "";
+            status.textContent = "Məlumat yüklənir...";
+            try {
+                const response = await fetch("/weather/v1/latest", { cache: "no-store" });
+                if (!response.ok) {
+                    throw new Error("HTTP " + response.status);
+                }
+                const payload = await response.json();
+                if (!Array.isArray(payload.data)) {
+                    throw new Error("API cavabı gözlənilən formatda deyil");
+                }
+                observations = payload.data.filter(item =>
+                    Number.isFinite(item.latitude) && Number.isFinite(item.longitude));
+                meta = payload.meta;
+                updateCountries();
+                render();
+                if (!loaded) {
+                    fitMarkers();
+                    loaded = true;
+                }
+            } catch (error) {
+                status.className = "error";
+                status.textContent = "Hava məlumatı yüklənmədi (" + error.message + "). Servisi yoxlayın.";
+            } finally {
+                refresh.disabled = false;
+            }
+        }
+
+        country.addEventListener("change", () => {
+            render();
+            fitMarkers();
+        });
+        refresh.addEventListener("click", loadWeather);
+        document.getElementById("fit").addEventListener("click", fitMarkers);
+        loadWeather();
+    }
+
+    function createPopup(item, weather) {
+        const popup = document.createElement("div");
+        popup.className = "weather-popup";
+        const heading = document.createElement("h3");
+        const countryName = item.country_code || item.country;
+        heading.textContent = (item.nearby_location ? "Yaxın yer: " : "") + item.city
+            + (countryName ? ", " + countryName : "");
+        popup.append(heading);
+        if (item.selected_point) {
+            const coordinates = document.createElement("p");
+            coordinates.textContent = "Koordinat: " + item.latitude + ", " + item.longitude;
+            popup.append(coordinates);
+        }
+        const fields = [
+            ["Hava", weather.icon + " " + weather.label],
+            ["Temperatur", formatMeasurement(item.temperature_c, "°C")],
+            ["Külək", formatMeasurement(item.wind_speed_kmh, "km/saat")],
+            ["Müşahidə vaxtı", formatTime(item.occurred_at)],
+            ["Mənbə", item.source === "open_meteo" ? "Open-Meteo" : item.source === "weather_api" ? "WeatherAPI" : item.source]
+        ];
+        for (const [label, value] of fields) {
+            const line = document.createElement("p");
+            const name = document.createElement("strong");
+            name.textContent = label + ": ";
+            line.append(name, document.createTextNode(value ?? "—"));
+            popup.append(line);
+        }
+        return popup;
+    }
+
+    function formatMeasurement(value, unit) {
+        return Number.isFinite(value) ? value.toLocaleString("az-AZ", { maximumFractionDigits: 1 }) + " " + unit : "—";
+    }
+
+    function formatTime(value) {
+        if (!value) return "—";
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("az-AZ");
+    }
+
+    function weatherCondition(code) {
+        if (code === 0) return { icon: "☀️", label: "Açıq" };
+        if (code === 1 || code === 2) return { icon: "🌤️", label: "Qismən buludlu" };
+        if (code === 3) return { icon: "☁️", label: "Buludlu" };
+        if ([45, 48].includes(code)) return { icon: "🌫️", label: "Duman" };
+        if ([51, 53, 55, 56, 57].includes(code)) return { icon: "🌦️", label: "Çiskin" };
+        if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return { icon: "🌧️", label: "Yağış" };
+        if ([71, 73, 75, 77, 85, 86].includes(code)) return { icon: "❄️", label: "Qar" };
+        if ([95, 96, 99].includes(code)) return { icon: "⛈️", label: "Tufan" };
+        return { icon: "🌡️", label: "Naməlum" };
+    }
+</script>
+</body>
+</html>
