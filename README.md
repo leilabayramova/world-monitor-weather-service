@@ -77,6 +77,10 @@ Responses include `meta.last_synced_at`, `meta.last_success_at`, `meta.status` a
 
 The data is stale when there is no known successful attempt, the latest status is `failing`, or the last successful attempt is older than three sync intervals (45 minutes by default). A stale response still returns stored observations with HTTP 200 and `X-Data-Stale: true`.
 
+## Latest weather
+
+Use `GET /weather/v1/latest` for the latest stored observation at each enabled location. The optional `country=AZ` filter selects locations by country. The response includes city and location identifiers and the most recent dated observation across providers, ordered by location ID. Locations without an observation are omitted. Synchronization metadata and the stale response header are included.
+
 ## API documentation
 
 With the service running, open [Swagger UI](http://localhost:8080/swagger-ui/index.html) to explore the API parameters and execute requests. The machine-readable OpenAPI specification is available at [OpenAPI JSON](http://localhost:8080/v3/api-docs).

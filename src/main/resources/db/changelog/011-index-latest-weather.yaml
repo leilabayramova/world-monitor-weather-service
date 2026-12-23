@@ -1,0 +1,26 @@
+databaseChangeLog:
+  - changeSet:
+      id: index-latest-weather
+      author: weather
+      changes:
+        - createIndex:
+            tableName: weather_items
+            indexName: weather_items_location_latest_idx
+            columns:
+              - column:
+                  name: latitude
+              - column:
+                  name: longitude
+              - column:
+                  name: occurred_at
+                  descending: true
+              - column:
+                  name: ingested_at
+                  descending: true
+              - column:
+                  name: id
+                  descending: true
+      rollback:
+        - dropIndex:
+            tableName: weather_items
+            indexName: weather_items_location_latest_idx

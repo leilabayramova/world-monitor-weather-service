@@ -82,7 +82,9 @@ class WeatherQueryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.info.title").value("World Monitor Weather API"))
                 .andReturn();
-        var operation = json.readTree(result.getResponse().getContentAsByteArray()).path("paths").path(ITEMS).path("get");
+        var paths = json.readTree(result.getResponse().getContentAsByteArray()).path("paths");
+        assertThat(paths.path("/weather/v1/latest").path("get").path("responses").has("200")).isTrue();
+        var operation = paths.path(ITEMS).path("get");
         assertThat(operation.path("parameters").findValuesAsText("name"))
                 .containsExactlyInAnyOrder("near", "radius_km", "bbox", "country", "source", "from", "to", "cursor", "limit");
         for (var parameter : operation.path("parameters")) {
@@ -99,6 +101,40 @@ class WeatherQueryControllerTest {
         assertThat(operation.path("responses").path("200").path("headers").has("X-Data-Stale")).isTrue();
 
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void returnsLatestObservationPerEnabledLocation() throws Exception {
+        seed("baku-old", OBSERVED_AT, 40.4093, 49.8671, "AZ", "open_meteo");
+        seed("baku-new-primary", OBSERVED_AT.plusMinutes(15), 40.4093, 49.8671, "AZ", "open_meteo");
+        seed("baku-new-fallback", OBSERVED_AT.plusMinutes(15), 40.4093, 49.8671, "AZ", "weather_api");
+        seed("baku-undated", null, 40.4093, 49.8671, "AZ", "open_meteo");
+        seed("tbilisi", OBSERVED_AT, 41.7151, 44.8271, "GE", "open_meteo");
+        seed("untracked", OBSERVED_AT, 44.0, 50.0, "AZ", "open_meteo");
+        jdbc.sql("""
+                INSERT INTO weather_locations (city, country_code, latitude, longitude, enabled)
+                VALUES ('Disabled sample', 'AZ', 44.0, 50.0, false), ('Empty sample', 'AZ', 43.0, 50.0, true)
+                """).update();
+        jdbc.sql("UPDATE weather_items SET ingested_at = :older WHERE external_id = 'baku-new-primary'")
+                .param("older", OBSERVED_AT).update();
+
+        mvc.perform(get("/weather/v1/latest"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].city").value("Baku"))
+                .andExpect(jsonPath("$.data[0].source").value("weather_api"))
+                .andExpect(jsonPath("$.data[1].city").value("Tbilisi"))
+                .andExpect(header().string("X-Data-Stale", "true"));
+
+        mvc.perform(get("/weather/v1/latest").param("country", "az"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].city").value("Baku"));
+
+        mvc.perform(get("/weather/v1/latest").param("country", "AZE"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("country must be a two-letter code"));
     }
 
     @Test

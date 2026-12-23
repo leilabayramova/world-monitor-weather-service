@@ -8,6 +8,7 @@ import com.worldmonitor.weather.dao.dto.WeatherBoundingBox;
 import com.worldmonitor.weather.dao.dto.WeatherCursor;
 import com.worldmonitor.weather.dao.dto.WeatherItemDto;
 import com.worldmonitor.weather.dao.dto.WeatherItemFilters;
+import com.worldmonitor.weather.dao.dto.WeatherLatestItemDto;
 import com.worldmonitor.weather.dao.dto.WeatherRadius;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,33 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class WeatherQueryRepository {
     private final JdbcClient jdbc;
+
+    public List<WeatherLatestItemDto> findLatest(String country) {
+        var sql = new StringBuilder("""
+                SELECT l.id AS location_id, l.city, l.country_code, l.latitude, l.longitude,
+                       w.id, s.name AS source, w.occurred_at, w.ingested_at,
+                       w.temperature_c, w.wind_speed_kmh, w.weather_code
+                FROM weather_locations l
+                JOIN LATERAL (
+                    SELECT id, source_id, occurred_at, ingested_at, temperature_c, wind_speed_kmh, weather_code
+                    FROM weather_items w
+                    WHERE w.latitude = l.latitude AND w.longitude = l.longitude
+                      AND (w.country_code = l.country_code OR w.country_code IS NULL)
+                      AND w.occurred_at IS NOT NULL
+                    ORDER BY w.occurred_at DESC, w.ingested_at DESC, w.id DESC
+                    LIMIT 1
+                ) w ON true
+                JOIN sources s ON s.id = w.source_id
+                WHERE l.enabled = true
+                """);
+        Map<String, Object> parameters = new HashMap<>();
+        if (country != null) {
+            sql.append(" AND l.country_code = :country");
+            parameters.put("country", country);
+        }
+        sql.append(" ORDER BY l.id");
+        return jdbc.sql(sql.toString()).params(parameters).query(WeatherLatestItemDto.class).list();
+    }
 
     public List<WeatherItemDto> find(WeatherRadius radius, WeatherBoundingBox bbox, WeatherItemFilters filters, WeatherCursor cursor, int limit) {
         var sql = new StringBuilder("""

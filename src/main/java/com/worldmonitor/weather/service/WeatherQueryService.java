@@ -16,6 +16,7 @@ import com.worldmonitor.weather.dao.dto.WeatherItemFilters;
 import com.worldmonitor.weather.dao.dto.WeatherItemsResponse;
 import com.worldmonitor.weather.dao.dto.WeatherItemsResponse.Meta;
 import com.worldmonitor.weather.dao.dto.WeatherItemsResponse.Page;
+import com.worldmonitor.weather.dao.dto.WeatherLatestResponse;
 import com.worldmonitor.weather.dao.dto.WeatherRadius;
 import com.worldmonitor.weather.dao.entity.WeatherSyncStatus;
 import com.worldmonitor.weather.exception.InvalidWeatherQueryException;
@@ -32,6 +33,10 @@ public class WeatherQueryService {
     private final WeatherQueryRepository repository;
     private final WeatherSyncStatusRepository syncStatuses;
     private final WeatherSyncProperties syncProperties;
+
+    public WeatherLatestResponse findLatest(String country) {
+        return new WeatherLatestResponse(repository.findLatest(normalizeCountry(country)), freshness(null));
+    }
 
     public WeatherItemsResponse findItems(String near, Double radiusKm, String bbox, WeatherItemFilters filters, String cursor, int limit) {
         if (limit < 1 || limit > 200) {
@@ -81,10 +86,7 @@ public class WeatherQueryService {
     }
 
     private static WeatherItemFilters validateFilters(WeatherItemFilters filters) {
-        String country = filters.country();
-        if (country != null && !country.matches("[A-Za-z]{2}")) {
-            throw invalid("country must be a two-letter code");
-        }
+        String countryCode = normalizeCountry(filters.country());
         String source = filters.source();
         if (source != null && (source.isBlank() || source.length() > 100)) {
             throw invalid("source must be non-blank and at most 100 characters");
@@ -92,8 +94,14 @@ public class WeatherQueryService {
         if (filters.from() != null && filters.to() != null && !filters.from().isBefore(filters.to())) {
             throw invalid("from must be before to");
         }
-        String countryCode = country == null ? null : country.toUpperCase(Locale.ROOT);
         return new WeatherItemFilters(countryCode, source, filters.from(), filters.to());
+    }
+
+    private static String normalizeCountry(String country) {
+        if (country != null && !country.matches("[A-Za-z]{2}")) {
+            throw invalid("country must be a two-letter code");
+        }
+        return country == null ? null : country.toUpperCase(Locale.ROOT);
     }
 
     private static WeatherBoundingBox parseBoundingBox(String bbox) {

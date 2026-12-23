@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 
 import com.worldmonitor.weather.dao.dto.WeatherItemFilters;
 import com.worldmonitor.weather.dao.dto.WeatherItemsResponse;
+import com.worldmonitor.weather.dao.dto.WeatherLatestResponse;
 import com.worldmonitor.weather.service.WeatherQueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -28,6 +29,33 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class WeatherQueryController {
     private final WeatherQueryService queries;
+
+    @Operation(summary = "Get the latest weather for each enabled location",
+            description = "Returns one latest stored observation per enabled location with a recorded observation time. "
+                    + "Locations with no observation are omitted. The country filter is optional.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "Latest weather and synchronization metadata",
+                            headers = @Header(name = "X-Data-Stale", description = "Present with value true when data is stale",
+                                    schema = @Schema(type = "boolean")),
+                            content = @Content(mediaType = "application/json",
+                                    schema = @Schema(implementation = WeatherLatestResponse.class))),
+                    @ApiResponse(responseCode = "400", description = "Invalid country code",
+                            content = @Content(mediaType = "application/problem+json",
+                                    schema = @Schema(implementation = ProblemDetail.class))),
+                    @ApiResponse(responseCode = "503", description = "Weather data storage is unavailable",
+                            content = @Content(mediaType = "application/problem+json",
+                                    schema = @Schema(implementation = ProblemDetail.class))),
+                    @ApiResponse(responseCode = "500", description = "Unexpected server error",
+                            content = @Content(mediaType = "application/problem+json",
+                                    schema = @Schema(implementation = ProblemDetail.class)))
+            })
+    @GetMapping("/latest")
+    ResponseEntity<WeatherLatestResponse> latest(
+            @Parameter(description = "Two-letter country code, case insensitive.", example = "AZ")
+            @RequestParam(required = false) String country) {
+        var response = queries.findLatest(country);
+        return response(response, response.meta().stale());
+    }
 
     @Operation(summary = "List weather observations",
             description = "Combine geographic, country, provider and time filters. Follow next_cursor with the same filters. "
@@ -70,10 +98,14 @@ class WeatherQueryController {
             @Parameter(description = "Page size", schema = @Schema(type = "integer", format = "int32", minimum = "1", maximum = "200", defaultValue = "50"))
             @RequestParam(defaultValue = "50") int limit) {
         var response = queries.findItems(near, radiusKm, bbox, new WeatherItemFilters(country, source, from, to), cursor, limit);
+        return response(response, response.meta().stale());
+    }
+
+    private static <T> ResponseEntity<T> response(T body, boolean stale) {
         var result = ResponseEntity.ok();
-        if (response.meta().stale()) {
+        if (stale) {
             result.header("X-Data-Stale", "true");
         }
-        return result.body(response);
+        return result.body(body);
     }
 }
