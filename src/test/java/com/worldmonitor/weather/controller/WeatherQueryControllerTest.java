@@ -81,6 +81,9 @@ class WeatherQueryControllerTest {
     @Autowired
     WeatherLocationSearchCache locationSearchCache;
 
+    @Autowired
+    org.springframework.web.client.RestClient.Builder restClientBuilder;
+
     @BeforeEach
     void clearWeather() {
         jdbc.sql("TRUNCATE weather_items_versions, weather_items").update();
@@ -151,6 +154,30 @@ class WeatherQueryControllerTest {
         mvc.perform(get("/weather/v1/latest").param("country", "AZE"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("country must be a two-letter code"));
+    }
+
+    @Test
+    void sharedProviderBudgetCountsOutboundRequestsAndBlocksExcessCalls() {
+        String key = "weather:budget:v1:open_meteo";
+        try {
+            redis.delete(key);
+            var builder = restClientBuilder.clone();
+            var server = org.springframework.test.web.client.MockRestServiceServer.bindTo(builder).build();
+            server.expect(request -> assertThat(request.getURI().getHost()).isEqualTo("api.open-meteo.com"))
+                    .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
+                            "{}", org.springframework.http.MediaType.APPLICATION_JSON));
+            var client = builder.baseUrl("https://api.open-meteo.com").build();
+            client.get().uri("/v1/forecast").retrieve().body(String.class);
+            assertThat(redis.opsForZSet().zCard(key)).isEqualTo(1L);
+            for (int i = 0; i < 300; i++) {
+                redis.opsForZSet().add(key, "test-" + i, System.currentTimeMillis());
+            }
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> client.get().uri("/v1/forecast").retrieve().body(String.class))
+                    .isInstanceOf(org.springframework.web.client.HttpClientErrorException.TooManyRequests.class);
+            server.verify();
+        } finally {
+            redis.delete(key);
+        }
     }
 
     @Test
