@@ -6,6 +6,7 @@ import java.util.List;
 
 import com.worldmonitor.weather.repository.WeatherSyncStatusRepository;
 import com.worldmonitor.weather.repository.WeatherLocationRepository;
+import com.worldmonitor.weather.repository.WeatherLocationSearchCache;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +78,9 @@ class WeatherQueryControllerTest {
     @Autowired
     WeatherLocationRepository locationRepository;
 
+    @Autowired
+    WeatherLocationSearchCache locationSearchCache;
+
     @BeforeEach
     void clearWeather() {
         jdbc.sql("TRUNCATE weather_items_versions, weather_items").update();
@@ -147,6 +151,26 @@ class WeatherQueryControllerTest {
         mvc.perform(get("/weather/v1/latest").param("country", "AZE"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("country must be a two-letter code"));
+    }
+
+    @Test
+    void locationSearchReturnsRedisEntryWithSevenDayExpiration() throws Exception {
+        String key = "weather:location-search:v1:GB:20:london";
+        var result = new com.worldmonitor.weather.dao.dto.LocationSearchResult(
+                2643743L, "London", "GB", "United Kingdom", "England", 51.5072, -0.1276);
+        var response = new com.worldmonitor.weather.dao.dto.LocationSearchResponse(
+                "open_meteo", "Location data by GeoNames via Open-Meteo", List.of(result));
+        try {
+            locationSearchCache.save(key, response);
+            assertThat(redis.getExpire(key)).isBetween(604790L, 604800L);
+            mvc.perform(get("/weather/v1/locations/search").param("name", "LONDON").param("country", "gb"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].geonames_id").value(2643743))
+                    .andExpect(jsonPath("$.data[0].city").value("London"))
+                    .andExpect(jsonPath("$.data[0].country_code").value("GB"));
+        } finally {
+            redis.delete(key);
+        }
     }
 
     @Test

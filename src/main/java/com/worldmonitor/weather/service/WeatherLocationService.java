@@ -10,6 +10,7 @@ import com.worldmonitor.weather.dao.dto.WeatherLocationRequest;
 import com.worldmonitor.weather.exception.InvalidWeatherObservationException;
 import com.worldmonitor.weather.exception.InvalidWeatherQueryException;
 import com.worldmonitor.weather.repository.WeatherLocationRepository;
+import com.worldmonitor.weather.repository.WeatherLocationSearchCache;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class WeatherLocationService {
     private final WeatherLocationRepository locations;
     private final OpenMeteoGeocodingClient geocoding;
+    private final WeatherLocationSearchCache searchCache;
 
     public LocationSearchResponse search(String name, String country, int limit) {
         name = name.strip();
@@ -32,9 +34,18 @@ public class WeatherLocationService {
             throw invalid("limit must be between 1 and 100");
         }
         String countryCode = normalizeCountry(country);
+        String key = "weather:location-search:v1:" + (countryCode == null ? "all" : countryCode)
+                + ":" + limit + ":" + name.toLowerCase(Locale.ROOT);
+        var cached = searchCache.find(key);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+
         try {
-            return new LocationSearchResponse("open_meteo", "Location data by GeoNames via Open-Meteo",
+            var response = new LocationSearchResponse("open_meteo", "Location data by GeoNames via Open-Meteo",
                     geocoding.search(name, countryCode, limit));
+            searchCache.save(key, response);
+            return response;
         } catch (RestClientException | InvalidWeatherObservationException exception) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Location search is temporarily unavailable");
         }
