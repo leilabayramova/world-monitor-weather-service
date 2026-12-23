@@ -13,6 +13,25 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class WeatherApiClientTest {
     @Test
+    void resolvesNearbyLocationFromCoordinates() {
+        var builder = RestClient.builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new WeatherApiClient(builder, "https://weather.example", "test-key", new WeatherObservationMapper());
+        server.expect(request -> {
+            var uri = request.getURI();
+            assertThat(uri.getPath()).isEqualTo("/v1/search.json");
+            assertThat(uri.getQuery()).contains("key=test-key", "q=40.68,46.36");
+        }).andRespond(withSuccess("""
+                [{"name":"Ganja","region":"Ganja","country":"Azerbaijan","lat":40.68,"lon":46.36}]
+                """, MediaType.APPLICATION_JSON));
+
+        var location = client.searchNearby(40.68, 46.36).getFirst();
+        assertThat(location.name()).isEqualTo("Ganja");
+        assertThat(location.latitude()).isEqualTo(40.68);
+        server.verify();
+    }
+
+    @Test
     void readsOfficialWeatherAlertsWithOffsetTimestamps() {
         var builder = RestClient.builder();
         var server = MockRestServiceServer.bindTo(builder).build();

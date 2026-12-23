@@ -46,6 +46,10 @@ public class ProviderRequestBudget { //xarici API sorğularının sayi,limite ne
         reserve("point_lookup", 1000, 120, 30, 5);
     }
 
+    public void reserveReverseLookup() {
+        reserve("reverse_lookup", 500, 60, 15, 2);
+    }
+
     private void reserve(String source, int daily, int hourly, int minutely, int secondly) {
         Long allowed;
         try {

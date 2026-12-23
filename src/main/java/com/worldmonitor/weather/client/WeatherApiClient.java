@@ -11,6 +11,7 @@ import com.worldmonitor.weather.dao.dto.WeatherApiAlertsResponse;
 import com.worldmonitor.weather.dao.dto.WeatherAlertDto;
 import com.worldmonitor.weather.exception.InvalidWeatherObservationException;
 import com.worldmonitor.weather.dao.dto.WeatherApiResponse;
+import com.worldmonitor.weather.dao.dto.WeatherNearbyLocation;
 import com.worldmonitor.weather.mapper.WeatherObservationMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -89,6 +90,23 @@ public class WeatherApiClient {
             }
         }
         return List.copyOf(alerts);
+    }
+
+    public List<WeatherNearbyLocation> searchNearby(double latitude, double longitude) {
+        if (!isConfigured()) {
+            throw new IllegalStateException("WeatherAPI key is missing");
+        }
+        var response = client.get()
+                .uri(uri -> uri.path("/v1/search.json")
+                        .queryParam("key", "{key}")
+                        .queryParam("q", "{coordinates}")
+                        .build(apiKey, latitude + "," + longitude))
+                .retrieve()
+                .body(WeatherNearbyLocation[].class);
+        if (response == null) {
+            throw new InvalidWeatherObservationException("WeatherAPI returned an incomplete location response");
+        }
+        return java.util.Arrays.stream(response).filter(java.util.Objects::nonNull).toList();
     }
 
     public CurrentWeather fetchCurrent(double latitude, double longitude) {

@@ -8,6 +8,8 @@ import com.worldmonitor.weather.dao.dto.ManagedWeatherLocation;
 import com.worldmonitor.weather.dao.dto.WeatherLocationEnabledRequest;
 import com.worldmonitor.weather.dao.dto.WeatherLocationRequest;
 import com.worldmonitor.weather.service.WeatherLocationService;
+import com.worldmonitor.weather.service.WeatherReverseLocationService;
+import com.worldmonitor.weather.dao.dto.WeatherReverseLocationResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -30,6 +32,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 class WeatherLocationController {
     private final WeatherLocationService locations;
+    private final WeatherReverseLocationService reverseLocations;
+
+    @Operation(summary = "Find a nearby named location for geographic coordinates", responses = {
+            @ApiResponse(responseCode = "200", description = "Nearby location, if available"),
+            @ApiResponse(responseCode = "400", description = "Invalid coordinates"),
+            @ApiResponse(responseCode = "429", description = "Location lookup limit reached"),
+            @ApiResponse(responseCode = "503", description = "Location lookup unavailable")})
+    @GetMapping("/reverse")
+    WeatherReverseLocationResponse reverse(@RequestParam double latitude, @RequestParam double longitude) {
+        return reverseLocations.find(latitude, longitude);
+    }
 
     @Operation(summary = "Search worldwide locations by name",
             responses = {@ApiResponse(responseCode = "200", description = "Matching locations"),
