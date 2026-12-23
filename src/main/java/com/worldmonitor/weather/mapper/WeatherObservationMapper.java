@@ -63,7 +63,7 @@ public class WeatherObservationMapper {
     }
 
     // Map compatible WeatherAPI conditions to the WMO codes used by Open-Meteo.
-    private static Integer toWeatherCode(int code) {
+    public static Integer toWeatherCode(int code) {
         return switch (code) {
             case 1000 -> 0;
             case 1003 -> 2;

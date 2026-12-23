@@ -13,6 +13,27 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class WeatherApiClientTest {
     @Test
+    void readsHourlyForecastAndDistinguishesRainProbability() {
+        var builder = RestClient.builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new WeatherApiClient(builder, "https://weather.example", "test-key", new WeatherObservationMapper());
+        server.expect(request -> {
+            var uri = request.getURI();
+            assertThat(uri.getPath()).isEqualTo("/v1/forecast.json");
+            assertThat(uri.getQuery()).contains("days=3", "key=test-key");
+        }).andRespond(withSuccess("""
+                {"forecast":{"forecastday":[{"hour":[{"time_epoch":1000,"temp_c":7.7,"wind_kph":9.7,
+                  "condition":{"code":1003},"chance_of_rain":20}]}]}}
+                """, MediaType.APPLICATION_JSON));
+        var forecast = client.fetchForecast(40.4093, 49.8671);
+        assertThat(forecast).hasSize(1);
+        assertThat(forecast.getFirst().weatherCode()).isEqualTo(2);
+        assertThat(forecast.getFirst().rainProbability()).isEqualTo(20);
+        assertThat(forecast.getFirst().precipitationProbability()).isNull();
+        server.verify();
+    }
+
+    @Test
     void readsWeatherApiUnitsAndNormalizesTheConditionCode() {
         var builder = RestClient.builder();
         var server = MockRestServiceServer.bindTo(builder).build();

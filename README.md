@@ -81,6 +81,10 @@ The data is stale when there is no known successful attempt, the latest status i
 
 Use `GET /weather/v1/latest` for the latest stored observation at each enabled location. The optional `country=AZ` filter selects locations by country. The response includes city and location identifiers and the most recent dated observation across providers, ordered by location ID. Locations without an observation are omitted. Synchronization metadata and the stale response header are included.
 
+## Weather forecast
+
+Use `GET /weather/v1/forecast?location_id=1` to retrieve the next 24 hourly forecast points for an enabled location. Obtain location IDs from `/weather/v1/latest`. Open-Meteo is the primary provider, and WeatherAPI is the fallback when configured. Forecast responses are cached in Redis for 15 minutes per location and forecast window. Forecasts are fetched on demand and cached separately from historical observations. Open-Meteo provides `precipitation_probability` and WeatherAPI provides `rain_probability`; the other field is null.
+
 ## API documentation
 
 With the service running, open [Swagger UI](http://localhost:8080/swagger-ui/index.html) to explore the API parameters and execute requests. The machine-readable OpenAPI specification is available at [OpenAPI JSON](http://localhost:8080/v3/api-docs).

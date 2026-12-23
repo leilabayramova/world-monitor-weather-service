@@ -84,6 +84,7 @@ class WeatherQueryControllerTest {
                 .andReturn();
         var paths = json.readTree(result.getResponse().getContentAsByteArray()).path("paths");
         assertThat(paths.path("/weather/v1/latest").path("get").path("responses").has("200")).isTrue();
+        assertThat(paths.path("/weather/v1/forecast").path("get").path("responses").has("200")).isTrue();
         var operation = paths.path(ITEMS).path("get");
         assertThat(operation.path("parameters").findValuesAsText("name"))
                 .containsExactlyInAnyOrder("near", "radius_km", "bbox", "country", "source", "from", "to", "cursor", "limit");
@@ -135,6 +136,14 @@ class WeatherQueryControllerTest {
         mvc.perform(get("/weather/v1/latest").param("country", "AZE"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("country must be a two-letter code"));
+    }
+
+    @Test
+    void rejectsInvalidOrUnknownForecastLocation() throws Exception {
+        mvc.perform(get("/weather/v1/forecast").param("location_id", "0"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/weather/v1/forecast").param("location_id", "99999999"))
+                .andExpect(status().isNotFound());
     }
 
     @Test

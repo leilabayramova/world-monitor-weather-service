@@ -46,6 +46,23 @@ class OpenMeteoClientTest {
     }
 
     @Test
+    void readsHourlyForecastArrays() {
+        server.expect(requestTo(org.hamcrest.Matchers.startsWith("https://weather.example/v1/forecast?")))
+                .andExpect(queryParam("forecast_hours", "25"))
+                .andExpect(queryParam("hourly", "temperature_2m,wind_speed_10m,weather_code,precipitation_probability"))
+                .andRespond(withSuccess("""
+                        {"hourly":{"time":[1000,4600],"temperature_2m":[7.5,8.0],
+                         "wind_speed_10m":[9,10],"weather_code":[3,0],"precipitation_probability":[10,0]}}
+                        """, MediaType.APPLICATION_JSON));
+        var forecast = client.fetchForecast(40.4093, 49.8671);
+        assertThat(forecast).hasSize(2);
+        assertThat(forecast.getFirst().validAt()).isEqualTo(Instant.ofEpochSecond(1000));
+        assertThat(forecast.getFirst().temperatureC()).isEqualByComparingTo("7.5");
+        assertThat(forecast.getFirst().precipitationProbability()).isEqualTo(10);
+        server.verify();
+    }
+
+    @Test
     void rejectsIncompleteResponse() {
         server.expect(requestTo(org.hamcrest.Matchers.startsWith("https://weather.example/v1/forecast?")))
                 .andRespond(withSuccess("""

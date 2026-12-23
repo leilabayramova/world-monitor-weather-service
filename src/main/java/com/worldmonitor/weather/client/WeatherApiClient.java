@@ -1,6 +1,13 @@
 package com.worldmonitor.weather.client;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
 import com.worldmonitor.weather.dao.dto.CurrentWeather;
+import com.worldmonitor.weather.dao.dto.ForecastHour;
+import com.worldmonitor.weather.dao.dto.WeatherApiForecastResponse;
+import com.worldmonitor.weather.exception.InvalidWeatherObservationException;
 import com.worldmonitor.weather.dao.dto.WeatherApiResponse;
 import com.worldmonitor.weather.mapper.WeatherObservationMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,6 +31,38 @@ public class WeatherApiClient {
 
     public boolean isConfigured() {
         return !apiKey.isEmpty();
+    }
+
+    public List<ForecastHour> fetchForecast(double latitude, double longitude) {
+        if (!isConfigured()) {
+            throw new IllegalStateException("WeatherAPI key is missing");
+        }
+        var response = client.get()
+                .uri(uri -> uri.path("/v1/forecast.json")
+                        .queryParam("key", "{key}")
+                        .queryParam("q", "{coordinates}")
+                        .queryParam("days", 3)
+                        .build(apiKey, latitude + "," + longitude))
+                .retrieve()
+                .body(WeatherApiForecastResponse.class);
+        if (response == null || response.forecast() == null || response.forecast().days() == null) {
+            throw new InvalidWeatherObservationException("WeatherAPI returned incomplete forecast");
+        }
+        var result = new ArrayList<ForecastHour>();
+        for (var day : response.forecast().days()) {
+            if (day == null || day.hours() == null) {
+                throw new InvalidWeatherObservationException("WeatherAPI returned incomplete forecast day");
+            }
+            for (var hour : day.hours()) {
+                if (hour == null || hour.timeEpoch() == null || hour.condition() == null || hour.condition().code() == null) {
+                    throw new InvalidWeatherObservationException("WeatherAPI returned incomplete forecast hour");
+                }
+                result.add(new ForecastHour(Instant.ofEpochSecond(hour.timeEpoch()), hour.temperatureC(),
+                        hour.windSpeedKmh(), WeatherObservationMapper.toWeatherCode(hour.condition().code()),
+                        null, hour.chanceOfRain()));
+            }
+        }
+        return List.copyOf(result);
     }
 
     public CurrentWeather fetchCurrent(double latitude, double longitude) {
