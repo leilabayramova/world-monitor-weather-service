@@ -7,6 +7,8 @@ import java.util.List;
 import com.worldmonitor.weather.dao.dto.CurrentWeather;
 import com.worldmonitor.weather.dao.dto.ForecastHour;
 import com.worldmonitor.weather.dao.dto.WeatherApiForecastResponse;
+import com.worldmonitor.weather.dao.dto.WeatherApiAlertsResponse;
+import com.worldmonitor.weather.dao.dto.WeatherAlertDto;
 import com.worldmonitor.weather.exception.InvalidWeatherObservationException;
 import com.worldmonitor.weather.dao.dto.WeatherApiResponse;
 import com.worldmonitor.weather.mapper.WeatherObservationMapper;
@@ -63,6 +65,30 @@ public class WeatherApiClient {
             }
         }
         return List.copyOf(result);
+    }
+
+    public List<WeatherAlertDto> fetchAlerts(double latitude, double longitude) {
+        if (!isConfigured()) {
+            throw new IllegalStateException("WeatherAPI key is missing");
+        }
+        var response = client.get()
+                .uri(uri -> uri.path("/v1/alerts.json")
+                        .queryParam("key", "{key}")
+                        .queryParam("q", "{coordinates}")
+                        .build(apiKey, latitude + "," + longitude))
+                .retrieve()
+                .body(WeatherApiAlertsResponse.class);
+        if (response == null || response.alerts() == null || response.alerts().data() == null) {
+            throw new InvalidWeatherObservationException("WeatherAPI returned incomplete alerts");
+        }
+        var alerts = response.alerts().data();
+        for (var alert : alerts) {
+            if (alert == null || alert.effective() == null || alert.expires() == null
+                    || !alert.expires().isAfter(alert.effective())) {
+                throw new InvalidWeatherObservationException("WeatherAPI returned an invalid alert period");
+            }
+        }
+        return List.copyOf(alerts);
     }
 
     public CurrentWeather fetchCurrent(double latitude, double longitude) {

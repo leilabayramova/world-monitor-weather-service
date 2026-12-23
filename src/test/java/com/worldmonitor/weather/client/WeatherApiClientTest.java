@@ -13,6 +13,30 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class WeatherApiClientTest {
     @Test
+    void readsOfficialWeatherAlertsWithOffsetTimestamps() {
+        var builder = RestClient.builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new WeatherApiClient(builder, "https://weather.example", "test-key", new WeatherObservationMapper());
+        server.expect(request -> {
+            var uri = request.getURI();
+            assertThat(uri.getPath()).isEqualTo("/v1/alerts.json");
+            assertThat(uri.getQuery()).contains("key=test-key", "q=40.4093,49.8671");
+        }).andRespond(withSuccess("""
+                {"alerts":{"alert":[{"headline":"Wind warning","severity":"Moderate",
+                  "event":"Wind","effective":"2026-12-10T10:00:00+04:00",
+                  "expires":"2026-12-10T12:00:00+04:00","desc":"Strong winds"}]}}
+                """, MediaType.APPLICATION_JSON));
+
+        var alerts = client.fetchAlerts(40.4093, 49.8671);
+
+        assertThat(alerts).hasSize(1);
+        assertThat(alerts.getFirst().effective()).isEqualTo(Instant.parse("2026-12-10T06:00:00Z"));
+        assertThat(alerts.getFirst().expires()).isEqualTo(Instant.parse("2026-12-10T08:00:00Z"));
+        assertThat(alerts.getFirst().description()).isEqualTo("Strong winds");
+        server.verify();
+    }
+
+    @Test
     void readsHourlyForecastAndDistinguishesRainProbability() {
         var builder = RestClient.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
