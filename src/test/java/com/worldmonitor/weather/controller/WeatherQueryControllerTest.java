@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -37,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@AutoConfigureObservability
 @AutoConfigureMockMvc
 @Testcontainers(disabledWithoutDocker = true)
 class WeatherQueryControllerTest {
@@ -91,6 +93,29 @@ class WeatherQueryControllerTest {
     void clearWeather() {
         jdbc.sql("TRUNCATE weather_items_versions, weather_items").update();
         redis.delete(List.of("weather:sync:open_meteo:current", "weather:sync:weather_api:current"));
+    }
+
+    @Test
+    void exposesPrometheusMetricsForIncomingAndProviderRequests() throws Exception {
+        mvc.perform(get("/weather/v1/current").param("latitude", "91").param("longitude", "13.4"))
+                .andExpect(status().isBadRequest());
+
+        var builder = restClientBuilder.clone();
+        var server = org.springframework.test.web.client.MockRestServiceServer.bindTo(builder).build();
+        server.expect(request -> assertThat(request.getURI().getPath()).isEqualTo("/v1/forecast"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
+        var provider = builder.baseUrl("https://provider.example").build();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> provider.get().uri("/v1/forecast").retrieve().body(String.class))
+                .isInstanceOf(org.springframework.web.client.HttpServerErrorException.ServiceUnavailable.class);
+        server.verify();
+
+        String metrics = mvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(metrics.lines()).anyMatch(line -> line.startsWith("http_server_requests_seconds_count{")
+                && line.contains("uri=\"/weather/v1/current\"") && line.contains("status=\"400\""));
+        assertThat(metrics.lines()).anyMatch(line -> line.startsWith("http_client_requests_seconds_count{")
+                && line.contains("client_name=\"provider.example\"") && line.contains("status=\"503\""));
     }
 
     @Test

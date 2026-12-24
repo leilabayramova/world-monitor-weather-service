@@ -22,6 +22,10 @@ server:
   shutdown: graceful
 
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
   endpoint:
     health:
       probes:
