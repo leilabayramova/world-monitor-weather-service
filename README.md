@@ -7,12 +7,14 @@ A standalone Weather microservice for World Monitor, built with Java 21, Spring 
 Start Docker Desktop and run this command from the project root:
 
 ```sh
-docker compose up --build -d
+docker compose up --build -d --wait
 ```
 
 Compose starts PostgreSQL/PostGIS and Redis, waits for both services to be ready, and starts the Weather service. Liquibase applies the database migrations during service startup.
 
 Open the [readiness endpoint](http://localhost:8080/actuator/health/readiness) and check for `"status": "UP"`. To follow the service logs, run `docker compose logs -f weather-service`.
+
+Open the [weather map](http://localhost:8080/weather-map.html), [Swagger UI](http://localhost:8080/swagger-ui/index.html), or [Prometheus metrics](http://localhost:8080/actuator/prometheus). To populate the map with stored observations, enable scheduled synchronization as described below.
 
 ## Local configuration
 
@@ -23,6 +25,11 @@ Set these environment variables before starting Compose or put them in a local `
 | `WEATHER_PORT` | `8080` | Port on your machine for the Weather service |
 | `WEATHER_DB_USER` | `weather` | PostgreSQL username |
 | `WEATHER_DB_PASSWORD` | `weather` | PostgreSQL password for local development |
+| `WEATHER_SYNC_ENABLED` | `false` | Enable scheduled weather collection for tracked locations |
+| `WEATHER_SYNC_INTERVAL` | `PT15M` | ISO 8601 duration between sync cycles |
+| `WEATHER_API_KEY` | Empty | Enables WeatherAPI fallback, official alerts, and reverse geocoding |
+
+Keep your local .env file and WeatherAPI key out of Git.
 
 ## Database
 
@@ -83,7 +90,85 @@ Use `GET /weather/v1/latest` for the latest stored observation at each enabled l
 
 ## Weather forecast
 
-Use `GET /weather/v1/forecast?location_id=1` to retrieve the next 24 hourly forecast points for an enabled location. Obtain location IDs from `/weather/v1/latest`. Open-Meteo is the primary provider, and WeatherAPI is the fallback when configured. Forecast responses are cached in Redis for 15 minutes per location and forecast window. Forecasts are fetched on demand and cached separately from historical observations. Open-Meteo provides `precipitation_probability` and WeatherAPI provides `rain_probability`; the other field is null.
+Use `GET /weather/v1/forecast?location_id=1` to retrieve the next 24 hourly forecast points for an enabled location. Obtain location IDs from `/weather/v1/locations?enabled=true`. Open-Meteo is the primary provider, and WeatherAPI is the fallback when configured. Forecast responses are cached in Redis for 15 minutes per location and forecast window. Forecasts are fetched on demand and cached separately from historical observations. Open-Meteo provides `precipitation_probability` and WeatherAPI provides `rain_probability`; the other field is null.
+
+## Current weather by coordinates
+
+```http
+GET /weather/v1/current?latitude=40.6828&longitude=46.3606
+```
+
+Get temperature, wind speed, weather code, observation time, and provider for a point on the map. The service rounds coordinates to three decimal places and caches the result in Redis for 15 minutes. Open-Meteo is the primary provider, with WeatherAPI as the configured fallback. These lookups do not create tracked locations or write observations to PostgreSQL.
+
+## Active weather alerts
+
+```http
+GET /weather/v1/alerts/active?location_id=1
+```
+
+This endpoint requires a configured `WEATHER_API_KEY` and an enabled location. It fetches provider alerts on demand and returns those whose effective time has started and whose expiry time has not passed. An empty `data` array means the provider returned no active alert for the location. Coverage varies by location and WeatherAPI plan. [WeatherAPI Alerts documentation](https://www.weatherapi.com/docs/alerts-api/)
+
+## Weather statistics
+
+```http
+GET /weather/v1/statistics?location_id=1&from=2026-12-09T00:00:00Z&to=2026-12-10T00:00:00Z
+```
+
+Returns observation counts and minimum, average, and maximum temperature and wind speed from PostgreSQL for the selected location and time range. The start is inclusive and the end is exclusive. The service uses the most recently ingested observation when multiple records share a timestamp. Missing measurements are excluded from the aggregates. An interval with no observations returns zero counts and null aggregates.
+
+## Location search and management
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /weather/v1/locations?country=AZ&enabled=true` | List tracked locations and get their IDs. Both filters are optional. |
+| `GET /weather/v1/locations/{id}` | Read a tracked location. |
+| `GET /weather/v1/locations/search?name=London&country=GB` | Find coordinates by name with Open-Meteo Geocoding. The country filter is optional. |
+| `GET /weather/v1/locations/reverse?latitude=40.68&longitude=46.36` | Look up a nearby place name with WeatherAPI when a key is configured. |
+| `POST /weather/v1/locations` | Add a tracked location. |
+| `PUT /weather/v1/locations/{id}` | Update the name, country, coordinates, and tracking status. |
+| `PATCH /weather/v1/locations/{id}/enabled` | Turn tracking on or off with a body such as `{"enabled": false}`. |
+| `POST /weather/v1/locations/presets/global` | Add up to 24 selected capital cities, skipping existing entries. |
+
+Create a tracked location through Swagger UI by sending a JSON body like this to `POST /weather/v1/locations`.
+
+```json
+{
+  "city": "Ganja",
+  "country_code": "AZ",
+  "latitude": 40.68,
+  "longitude": 46.36,
+  "enabled": true
+}
+```
+
+New enabled locations are picked up by the scheduler on its next run when synchronization is enabled. Location search and reverse geocoding results are cached for seven days. Reverse geocoding returns a nearby name only if WeatherAPI supplies a match within 50 km.
+
+## Weather map preview
+
+Open the [Leaflet map](http://localhost:8080/weather-map.html) to see the latest stored observations for tracked cities on OpenStreetMap. The map requires Internet access for Leaflet and map tiles.
+
+- Select a city marker to see its latest temperature, wind speed, and observation time.
+- Click an unmarked point to fetch current conditions. A nearby place name appears when reverse geocoding returns a match.
+- Search for a city by name to find it on the map or add it to scheduled tracking.
+- Use the capital-city preset to populate the tracking list. Their weather markers appear after observations have been collected.
+
+## Provider request limits
+
+Redis enforces rolling request budgets before outbound provider requests. Open-Meteo weather and geocoding calls share a budget. WeatherAPI has its own budget, and uncached point weather and reverse lookups also have separate budgets.
+
+| Budget | Requests per rolling 24 hours |
+| --- | ---: |
+| Open-Meteo | 8,000 |
+| WeatherAPI | 2,800 |
+| Uncached point weather lookups | 1,000 |
+| Uncached reverse location lookups | 500 |
+
+## Monitoring
+
+The [readiness endpoint](http://localhost:8080/actuator/health/readiness) checks whether the service, PostgreSQL, and Redis are ready. [Actuator Prometheus metrics](http://localhost:8080/actuator/prometheus) exposes metrics in scrape format, including HTTP request counts, response times, and status codes for both incoming requests and outbound REST calls.
+
+Open [Latest Weather](http://localhost:8080/weather/v1/latest), then look for `http_server_requests_seconds_count` with `uri="/weather/v1/latest"` in the metrics output. The corresponding `_sum` is the total duration in seconds. Divide it by `_count` for the average response time. A separate Prometheus server can scrape this endpoint to retain metrics over time.
+
 
 ## API documentation
 
@@ -91,23 +176,23 @@ With the service running, open [Swagger UI](http://localhost:8080/swagger-ui/ind
 
 Invalid requests and server errors use standardized Problem Details JSON (`application/problem+json`). Invalid filters return HTTP 400, an unavailable data store returns HTTP 503, and unexpected failures return HTTP 500.
 
-## Build the JAR
+## Run tests and build
 
 Install JDK 21 for a local build. Use the included Gradle Wrapper.
 
 **Windows PowerShell**
 
 ```powershell
-.\gradlew.bat bootJar
+.\gradlew.bat test bootJar
 ```
 
 **macOS or Linux**
 
 ```sh
-bash ./gradlew bootJar
+bash ./gradlew test bootJar
 ```
 
-The build creates `build/libs/weather-service.jar`.
+The build creates `build/libs/weather-service.jar`. Start Docker before running tests to include the PostgreSQL/PostGIS and Redis integration tests.
 
 ## Stop the local stack
 
@@ -115,4 +200,4 @@ The build creates `build/libs/weather-service.jar`.
 docker compose down
 ```
 
-PostgreSQL and Redis use named volumes. Redis uses append-only persistence for synchronization status.
+PostgreSQL and Redis use named volumes. Redis uses append-only persistence for synchronization status, caches, and request budgets.
